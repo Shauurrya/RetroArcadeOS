@@ -1,0 +1,53 @@
+{
+  "name": "Retro Arcade Hub - Premium Gaming Platform",
+  "short_name": "Retro Arcade",
+  "description": "Professional retro arcade gaming platform with 10+ games, progression system, achievements, and multiplayer. Install now and play offline!",
+  "start_url": "/index.html",
+  "display": "fullscreen",
+  "orientation": "landscape-primary",
+  "background_color": "#0a0a0a",
+  "theme_color": "#00f0ff",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["games", "entertainment"],
+  "screenshots": [
+    {
+      "src": "screenshot1.png",
+      "sizes": "1280x720",
+      "type": "image/png"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Play Platformer",
+      "short_name": "Platformer",
+      "description": "Jump into Mario-style platformer action",
+      "url": "/index.html?game=mario",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Play Shooter",
+      "short_name": "Shooter",
+      "description": "Contra-style intense shooting action",
+      "url": "/index.html?game=contra",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+    }
+  ],
+  "related_applications": [],
+  "prefer_related_applications": false,
+  "scope": "/",
+  "lang": "en-US",
+  "dir": "ltr"
+}

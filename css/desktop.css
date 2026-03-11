@@ -1,0 +1,807 @@
+/* =====================================================
+   RETRO ARCADE OS - Windows 95/98 Desktop Environment
+   EmuOS-Inspired Full Desktop Redesign
+   ===================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+:root {
+    /* Win95 System Colors */
+    --win-bg: #008080;
+    --win-silver: #c0c0c0;
+    --win-dark-silver: #808080;
+    --win-white: #ffffff;
+    --win-black: #000000;
+    --win-title-active: #000080;
+    --win-title-inactive: #808080;
+    --win-title-gradient: linear-gradient(90deg, #000080, #1084d0);
+    --win-title-inactive-gradient: linear-gradient(90deg, #808080, #b4b4b4);
+    --win-btn-face: #c0c0c0;
+    --win-btn-highlight: #ffffff;
+    --win-btn-shadow: #808080;
+    --win-btn-dark-shadow: #000000;
+    --win-desktop: #008080;
+    --win-selection: #000080;
+    --win-selection-text: #ffffff;
+    
+    /* Taskbar */
+    --taskbar-height: 36px;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: 'Segoe UI', 'MS Sans Serif', Arial, sans-serif;
+    font-size: 12px;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    background: var(--win-desktop);
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+}
+
+/* ==================== BOOT SEQUENCE ==================== */
+#boot-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    font-size: 14px;
+    transition: opacity 0.5s;
+}
+
+#boot-screen.hidden {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.boot-logo {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 28px;
+    color: #00f0ff;
+    text-shadow: 0 0 20px #00f0ff, 0 0 40px #0088ff;
+    margin-bottom: 30px;
+    text-align: center;
+    line-height: 1.6;
+}
+
+.boot-logo span {
+    color: #FFD700;
+    font-size: 16px;
+    display: block;
+}
+
+.boot-progress {
+    width: 320px;
+    height: 22px;
+    border: 2px solid #444;
+    background: #111;
+    position: relative;
+    margin-top: 20px;
+}
+
+.boot-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #000080, #1084d0, #00f0ff);
+    transition: width 0.3s;
+}
+
+.boot-text {
+    margin-top: 12px;
+    color: #888;
+    font-size: 11px;
+}
+
+/* ==================== DESKTOP ==================== */
+#desktop {
+    position: absolute;
+    inset: 0;
+    bottom: var(--taskbar-height);
+    background: linear-gradient(135deg, #1a6b8a 0%, #008080 30%, #007070 70%, #005858 100%);
+    background-size: cover;
+    overflow: hidden;
+    padding: 12px;
+}
+
+/* ==================== DESKTOP ICONS ==================== */
+.desktop-icons {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: wrap;
+    gap: 8px;
+    height: calc(100vh - var(--taskbar-height) - 24px);
+    align-content: flex-start;
+    padding: 4px;
+}
+
+.desktop-icon {
+    width: 80px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 4px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    text-align: center;
+}
+
+.desktop-icon:hover {
+    background: rgba(0, 0, 128, 0.15);
+    border: 1px dotted rgba(255, 255, 255, 0.4);
+}
+
+.desktop-icon.selected {
+    background: var(--win-selection);
+    border: 1px dotted var(--win-white);
+}
+
+.desktop-icon.selected .icon-label {
+    background: var(--win-selection);
+    color: var(--win-selection-text);
+}
+
+.icon-image {
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 36px;
+    image-rendering: pixelated;
+    filter: drop-shadow(1px 1px 0 rgba(0,0,0,0.4));
+}
+
+.icon-image canvas {
+    width: 48px;
+    height: 48px;
+    image-rendering: pixelated;
+}
+
+.icon-label {
+    color: #fff;
+    font-size: 10px;
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+    padding: 1px 3px;
+    line-height: 1.3;
+    word-wrap: break-word;
+    max-width: 76px;
+}
+
+/* ==================== WIN95 WINDOW ==================== */
+.win-window {
+    position: absolute;
+    background: var(--win-silver);
+    border: 2px solid;
+    border-color: var(--win-btn-highlight) var(--win-btn-dark-shadow) var(--win-btn-dark-shadow) var(--win-btn-highlight);
+    box-shadow: 1px 1px 0 var(--win-black);
+    display: none;
+    flex-direction: column;
+    min-width: 200px;
+    min-height: 100px;
+}
+
+.win-window.active {
+    display: flex;
+}
+
+.win-window.maximized {
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: calc(100vh - var(--taskbar-height)) !important;
+}
+
+.win-window.minimized {
+    display: none !important;
+}
+
+/* Window Title Bar */
+.win-titlebar {
+    background: var(--win-title-gradient);
+    color: var(--win-white);
+    padding: 3px 4px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: bold;
+    font-size: 12px;
+    cursor: move;
+    flex-shrink: 0;
+    height: 22px;
+}
+
+.win-window:not(.focused) .win-titlebar {
+    background: var(--win-title-inactive-gradient);
+}
+
+.win-title-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.win-title-text {
+    flex: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-shadow: 1px 1px 0 rgba(0,0,0,0.3);
+}
+
+.win-title-buttons {
+    display: flex;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.win-btn {
+    width: 16px;
+    height: 14px;
+    background: var(--win-btn-face);
+    border: 1px solid;
+    border-color: var(--win-btn-highlight) var(--win-btn-shadow) var(--win-btn-shadow) var(--win-btn-highlight);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 10px;
+    line-height: 1;
+    padding: 0;
+    font-family: 'Marlett', Arial, sans-serif;
+    color: #000;
+}
+
+.win-btn:active {
+    border-color: var(--win-btn-shadow) var(--win-btn-highlight) var(--win-btn-highlight) var(--win-btn-shadow);
+    padding: 1px 0 0 1px;
+}
+
+.win-btn-min::after { content: '🗕'; font-size: 8px; }
+.win-btn-max::after { content: '🗖'; font-size: 8px; }
+.win-btn-close::after { content: '✕'; font-size: 9px; font-weight: bold; }
+
+/* Window Menu Bar */
+.win-menubar {
+    background: var(--win-silver);
+    border-bottom: 1px solid var(--win-btn-shadow);
+    padding: 2px 4px;
+    display: flex;
+    gap: 2px;
+    font-size: 11px;
+    flex-shrink: 0;
+}
+
+.win-menu-item {
+    padding: 2px 8px;
+    cursor: pointer;
+}
+
+.win-menu-item:hover {
+    background: var(--win-selection);
+    color: var(--win-selection-text);
+}
+
+/* Window Content */
+.win-content {
+    flex: 1;
+    background: #000;
+    border: 2px solid;
+    border-color: var(--win-btn-shadow) var(--win-btn-highlight) var(--win-btn-highlight) var(--win-btn-shadow);
+    margin: 2px;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Window Status Bar */
+.win-statusbar {
+    background: var(--win-silver);
+    border-top: 1px solid var(--win-btn-highlight);
+    padding: 2px 6px;
+    font-size: 10px;
+    display: flex;
+    justify-content: space-between;
+    color: #000;
+    flex-shrink: 0;
+    height: 20px;
+    align-items: center;
+}
+
+.win-statusbar-section {
+    border: 1px solid;
+    border-color: var(--win-btn-shadow) var(--win-btn-highlight) var(--win-btn-highlight) var(--win-btn-shadow);
+    padding: 0 6px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+}
+
+/* ==================== GAME CANVAS IN WINDOW ==================== */
+.game-canvas-wrapper {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+}
+
+.game-canvas-wrapper canvas {
+    max-width: 100%;
+    max-height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+
+/* Game Overlay Inside Window */
+.game-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.88);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    z-index: 5;
+    font-family: 'Press Start 2P', monospace;
+}
+
+.game-overlay h2 {
+    font-size: 24px;
+    color: #00f0ff;
+    text-shadow: 2px 2px 0 #000080, 0 0 20px #00f0ff;
+    margin-bottom: 16px;
+    animation: win-bounce 2s infinite;
+}
+
+.game-overlay p {
+    font-size: 11px;
+    color: #fff;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+}
+
+.game-overlay .blink {
+    animation: win-blink 1s infinite;
+}
+
+@keyframes win-bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
+}
+
+@keyframes win-blink {
+    50% { opacity: 0; }
+}
+
+/* ==================== TASKBAR ==================== */
+#taskbar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: var(--taskbar-height);
+    background: var(--win-silver);
+    border-top: 2px solid var(--win-btn-highlight);
+    display: flex;
+    align-items: center;
+    padding: 2px 4px;
+    gap: 4px;
+    z-index: 9000;
+}
+
+/* Start Button */
+#start-button {
+    height: 28px;
+    padding: 2px 8px;
+    background: var(--win-btn-face);
+    border: 2px solid;
+    border-color: var(--win-btn-highlight) var(--win-btn-dark-shadow) var(--win-btn-dark-shadow) var(--win-btn-highlight);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    font-weight: bold;
+    font-size: 12px;
+    font-family: inherit;
+    flex-shrink: 0;
+}
+
+#start-button:active,
+#start-button.pressed {
+    border-color: var(--win-btn-dark-shadow) var(--win-btn-highlight) var(--win-btn-highlight) var(--win-btn-dark-shadow);
+    padding: 3px 7px 1px 9px;
+}
+
+#start-button .start-logo {
+    width: 18px;
+    height: 18px;
+    font-size: 14px;
+}
+
+/* Taskbar Separator */
+.taskbar-separator {
+    width: 2px;
+    height: 24px;
+    border-left: 1px solid var(--win-btn-shadow);
+    border-right: 1px solid var(--win-btn-highlight);
+    margin: 0 2px;
+}
+
+/* Quick Launch */
+.quick-launch {
+    display: flex;
+    gap: 2px;
+    padding: 0 4px;
+    flex-shrink: 0;
+}
+
+.ql-btn {
+    width: 24px;
+    height: 24px;
+    background: none;
+    border: 1px solid transparent;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+}
+
+.ql-btn:hover {
+    border: 1px solid;
+    border-color: var(--win-btn-highlight) var(--win-btn-shadow) var(--win-btn-shadow) var(--win-btn-highlight);
+}
+
+/* Task Buttons Area */
+#task-buttons {
+    flex: 1;
+    display: flex;
+    gap: 2px;
+    overflow: hidden;
+    min-width: 0;
+}
+
+.task-btn {
+    height: 24px;
+    min-width: 120px;
+    max-width: 180px;
+    background: var(--win-btn-face);
+    border: 2px solid;
+    border-color: var(--win-btn-highlight) var(--win-btn-dark-shadow) var(--win-btn-dark-shadow) var(--win-btn-highlight);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    cursor: pointer;
+    font-size: 11px;
+    font-family: inherit;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.task-btn.active {
+    border-color: var(--win-btn-dark-shadow) var(--win-btn-highlight) var(--win-btn-highlight) var(--win-btn-dark-shadow);
+    background: repeating-conic-gradient(var(--win-silver) 0% 25%, var(--win-white) 0% 50%) 0 0 / 2px 2px;
+    font-weight: bold;
+}
+
+.task-btn .task-icon {
+    font-size: 12px;
+    flex-shrink: 0;
+}
+
+/* System Tray */
+#system-tray {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    height: 28px;
+    border: 1px solid;
+    border-color: var(--win-btn-shadow) var(--win-btn-highlight) var(--win-btn-highlight) var(--win-btn-shadow);
+    flex-shrink: 0;
+    font-size: 11px;
+}
+
+.tray-icon {
+    font-size: 14px;
+    cursor: pointer;
+}
+
+#tray-clock {
+    font-size: 11px;
+    min-width: 50px;
+    text-align: center;
+}
+
+/* ==================== START MENU ==================== */
+#start-menu {
+    position: fixed;
+    bottom: var(--taskbar-height);
+    left: 0;
+    background: var(--win-silver);
+    border: 2px solid;
+    border-color: var(--win-btn-highlight) var(--win-btn-dark-shadow) var(--win-btn-dark-shadow) var(--win-btn-highlight);
+    width: 240px;
+    display: none;
+    flex-direction: column;
+    z-index: 9500;
+    box-shadow: 2px 2px 4px rgba(0,0,0,0.4);
+}
+
+#start-menu.active {
+    display: flex;
+}
+
+.start-menu-banner {
+    width: 28px;
+    background: linear-gradient(180deg, #000080, #1084d0);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 8px 0;
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    color: #fff;
+    font-weight: bold;
+    font-size: 16px;
+    letter-spacing: 3px;
+    text-shadow: 1px 1px 0 rgba(0,0,0,0.3);
+    flex-shrink: 0;
+}
+
+.start-menu-body {
+    display: flex;
+    flex: 1;
+}
+
+.start-menu-items {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 2px 0;
+}
+
+.start-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.start-menu-item:hover {
+    background: var(--win-selection);
+    color: var(--win-selection-text);
+}
+
+.start-menu-item .sm-icon {
+    width: 24px;
+    height: 24px;
+    font-size: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.start-menu-divider {
+    height: 1px;
+    background: var(--win-btn-shadow);
+    margin: 2px 4px;
+    border-bottom: 1px solid var(--win-btn-highlight);
+}
+
+/* ==================== SETTINGS WINDOW ==================== */
+.settings-body {
+    background: var(--win-silver);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    height: 100%;
+}
+
+.settings-group {
+    border: 2px solid;
+    border-color: var(--win-btn-shadow) var(--win-btn-highlight) var(--win-btn-highlight) var(--win-btn-shadow);
+    padding: 12px;
+}
+
+.settings-group-title {
+    font-weight: bold;
+    margin-bottom: 8px;
+    font-size: 11px;
+}
+
+.settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    font-size: 11px;
+}
+
+.win-checkbox {
+    width: 14px;
+    height: 14px;
+    appearance: none;
+    -webkit-appearance: none;
+    background: #fff;
+    border: 2px solid;
+    border-color: var(--win-btn-shadow) var(--win-btn-highlight) var(--win-btn-highlight) var(--win-btn-shadow);
+    cursor: pointer;
+    position: relative;
+}
+
+.win-checkbox:checked::after {
+    content: '✓';
+    position: absolute;
+    top: -2px;
+    left: 1px;
+    font-size: 12px;
+    color: #000;
+}
+
+.win-button {
+    padding: 4px 16px;
+    background: var(--win-btn-face);
+    border: 2px solid;
+    border-color: var(--win-btn-highlight) var(--win-btn-dark-shadow) var(--win-btn-dark-shadow) var(--win-btn-highlight);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 11px;
+}
+
+.win-button:active {
+    border-color: var(--win-btn-dark-shadow) var(--win-btn-highlight) var(--win-btn-highlight) var(--win-btn-dark-shadow);
+}
+
+/* ==================== SHOP WINDOW ==================== */
+.shop-body {
+    background: var(--win-silver);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+    height: 100%;
+}
+
+.shop-tabs-bar {
+    display: flex;
+    gap: 0;
+    border-bottom: 2px solid var(--win-btn-shadow);
+}
+
+.shop-tab-btn {
+    padding: 4px 12px;
+    background: var(--win-silver);
+    border: 1px solid var(--win-btn-shadow);
+    border-bottom: none;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 10px;
+    position: relative;
+    top: 2px;
+}
+
+.shop-tab-btn.active {
+    background: var(--win-white);
+    border-bottom: 2px solid var(--win-white);
+    font-weight: bold;
+}
+
+.shop-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 6px;
+    padding: 8px;
+    background: #fff;
+    border: 2px solid;
+    border-color: var(--win-btn-shadow) var(--win-btn-highlight) var(--win-btn-highlight) var(--win-btn-shadow);
+    overflow-y: auto;
+    flex: 1;
+}
+
+.shop-card {
+    border: 1px solid #999;
+    padding: 8px;
+    text-align: center;
+    background: var(--win-silver);
+    font-size: 10px;
+    cursor: pointer;
+}
+
+.shop-card:hover {
+    background: #d0d0d0;
+}
+
+.shop-card.owned {
+    border-color: #008000;
+    background: #e0ffe0;
+}
+
+.shop-card-name {
+    font-weight: bold;
+    margin: 4px 0;
+    font-size: 10px;
+}
+
+.shop-card-cost {
+    color: #666;
+}
+
+/* ==================== TOAST NOTIFICATION ==================== */
+.game-toast {
+    position: fixed;
+    top: -60px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 8px 20px;
+    font-family: inherit;
+    font-size: 11px;
+    color: #000;
+    background: var(--win-silver);
+    border: 2px solid;
+    border-color: var(--win-btn-highlight) var(--win-btn-dark-shadow) var(--win-btn-dark-shadow) var(--win-btn-highlight);
+    z-index: 99999;
+    transition: top 0.3s ease;
+    box-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+}
+
+.game-toast.show {
+    top: 20px;
+}
+
+.game-toast.success { border-left: 4px solid #008000; }
+.game-toast.error { border-left: 4px solid #ff0000; }
+
+/* ==================== RESPONSIVE ==================== */
+@media (max-width: 768px) {
+    .desktop-icons {
+        flex-direction: row;
+        flex-wrap: wrap;
+        height: auto;
+    }
+    
+    .desktop-icon {
+        width: 70px;
+    }
+    
+    .win-window.active:not(.minimized) {
+        top: 0 !important;
+        left: 0 !important;
+        width: 100% !important;
+        height: calc(100vh - var(--taskbar-height)) !important;
+    }
+    
+    #start-menu {
+        width: 200px;
+    }
+}
