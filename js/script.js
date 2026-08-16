@@ -1,56 +1,702 @@
-/** RETRO ARCADE HUB - PREMIUM EDITION **/
-const CFG = { W: 640, H: 480, FPS: 60, GRAVITY: 1500, COLORS: { BG: '#121212', WHITE: '#FCFCFC', RED: '#F83800', ORANGE: '#FFA044', YELLOW: '#F8D800', GREEN: '#00B800', BLUE: '#0058F8', SKY: '#3CBCFC', BRICK: '#800000', GRAY: '#7C7C7C', SKIN: '#FFCEAA', PURPLE: '#9000F0' } };
+/**
+ * ═══════════════════════════════════════════════════════════════
+ * RETRO ARCADE OS — CORE ENGINE
+ * Config · Audio · Storage · Input · Engine · Game base class
+ * ═══════════════════════════════════════════════════════════════
+ */
 
-// Sound System
-class SoundManager { constructor() { this.enabled = true; this.musicEnabled = true; this.ctx = null; this.masterGain = null; try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); this.masterGain = this.ctx.createGain(); this.masterGain.connect(this.ctx.destination) } catch (e) { console.log('Audio not supported') } } beep(freq, dur) { if (!this.enabled || !this.ctx) return; const osc = this.ctx.createOscillator(), gain = this.ctx.createGain(); osc.connect(gain); gain.connect(this.masterGain); osc.frequency.value = freq; gain.gain.setValueAtTime(0.1, this.ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + dur); osc.start(this.ctx.currentTime); osc.stop(this.ctx.currentTime + dur) } jump() { this.beep(400, 0.1) } shoot() { this.beep(800, 0.05) } coin() { this.beep(1000, 0.1); setTimeout(() => this.beep(1200, 0.1), 50) } explosion() { this.beep(100, 0.3) } hit() { this.beep(200, 0.15) } toggle() { this.enabled = !this.enabled; return this.enabled } toggleMusic() { this.musicEnabled = !this.musicEnabled; return this.musicEnabled } }
+// ═══════════════════════════════════════════════════════════════
+// CONFIG + NES-ERA PALETTE
+// ═══════════════════════════════════════════════════════════════
+const CFG = {
+    W: 640,
+    H: 480,
+    FPS: 60,
+    GRAVITY: 1500,
+    // Authentic NES-family palette — every game draws from this set only.
+    PAL: {
+        BLACK:   '#0f0f1b',
+        VOID:    '#000000',
+        DKGRAY:  '#3c3c3c',
+        GRAY:    '#7c7c7c',
+        LTGRAY:  '#bcbcbc',
+        WHITE:   '#fcfcfc',
+        RED:     '#d82800',
+        DKRED:   '#881400',
+        ORANGE:  '#fc9838',
+        BROWN:   '#8b4513',
+        DKBROWN: '#4a2800',
+        YELLOW:  '#f8d800',
+        GOLD:    '#fcbc3c',
+        LIME:    '#b8f818',
+        GREEN:   '#00a800',
+        DKGREEN: '#005800',
+        CYAN:    '#3cbcfc',
+        BLUE:    '#0058f8',
+        NAVY:    '#000080',
+        PURPLE:  '#6844fc',
+        MAGENTA: '#f878f8',
+        PINK:    '#fcb4d4',
+        SKIN:    '#fcbcb0'
+    }
+};
+// Legacy alias — older code referenced CFG.COLORS.
+CFG.COLORS = {
+    BG: CFG.PAL.BLACK, WHITE: CFG.PAL.WHITE, RED: CFG.PAL.RED, ORANGE: CFG.PAL.ORANGE,
+    YELLOW: CFG.PAL.YELLOW, GREEN: CFG.PAL.GREEN, BLUE: CFG.PAL.BLUE, SKY: CFG.PAL.CYAN,
+    BRICK: CFG.PAL.DKRED, GRAY: CFG.PAL.GRAY, SKIN: CFG.PAL.SKIN, PURPLE: CFG.PAL.PURPLE
+};
+window.CFG = CFG;
 
-const Sound = new SoundManager();
+// ═══════════════════════════════════════════════════════════════
+// PIX — pixel-snapped drawing helpers (keeps everything on-grid)
+// ═══════════════════════════════════════════════════════════════
+const Ren = {
+    /** Pixel-snapped rectangle. */
+    r(ctx, x, y, w, h, color) {
+        if (color) ctx.fillStyle = color;
+        ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    },
+    /** Rect with a hard 1px retro bevel (light top-left, dark bottom-right). */
+    bevel(ctx, x, y, w, h, color, light, dark) {
+        this.r(ctx, x, y, w, h, color);
+        this.r(ctx, x, y, w, 2, light);
+        this.r(ctx, x, y, 2, h, light);
+        this.r(ctx, x, y + h - 2, w, 2, dark);
+        this.r(ctx, x + w - 2, y, 2, h, dark);
+    },
+    /** Arcade text with a hard drop shadow — no anti-aliased glow. */
+    text(ctx, str, x, y, size, color, align, shadow) {
+        ctx.save();
+        ctx.font = `${size}px "Press Start 2P", monospace`;
+        ctx.textAlign = align || 'left';
+        ctx.textBaseline = 'alphabetic';
+        if (shadow !== false) {
+            ctx.fillStyle = CFG.PAL.VOID;
+            ctx.fillText(str, Math.round(x) + 2, Math.round(y) + 2);
+        }
+        ctx.fillStyle = color || CFG.PAL.WHITE;
+        ctx.fillText(str, Math.round(x), Math.round(y));
+        ctx.restore();
+    },
+    /** Checkerboard dither between two colours — classic 8-bit shading. */
+    dither(ctx, x, y, w, h, colorA, colorB, cell) {
+        const c = cell || 4;
+        this.r(ctx, x, y, w, h, colorA);
+        ctx.fillStyle = colorB;
+        for (let iy = 0; iy < h; iy += c) {
+            for (let ix = ((iy / c) % 2) * c; ix < w; ix += c * 2) {
+                ctx.fillRect(Math.round(x + ix), Math.round(y + iy),
+                    Math.min(c, w - ix), Math.min(c, h - iy));
+            }
+        }
+    },
+    /** In-canvas scanlines — sits under the CSS CRT layer for extra depth. */
+    scanlines(ctx, alpha) {
+        ctx.save();
+        ctx.fillStyle = `rgba(0,0,0,${alpha === undefined ? 0.16 : alpha})`;
+        for (let y = 0; y < CFG.H; y += 3) ctx.fillRect(0, y, CFG.W, 1);
+        ctx.restore();
+    },
+    /** Axis-aligned rect overlap. */
+    hit(a, b) {
+        return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+};
+window.Ren = Ren;
 
-// Storage Manager
-class Storage { static save(key, val) { try { localStorage.setItem('arcade_' + key, JSON.stringify(val)) } catch (e) { } } static load(key) { try { return JSON.parse(localStorage.getItem('arcade_' + key)) } catch (e) { return null } } static saveScore(game, score) { const saved = this.load('scores') || {}; if (!saved[game] || score > saved[game]) { saved[game] = score; this.save('scores', saved); return true } return false } static getScore(game) { const saved = this.load('scores') || {}; return saved[game] || 0 } static resetScores() { this.save('scores', {}) } static saveSettings(settings) { this.save('settings', settings) } static loadSettings() { return this.load('settings') || { sound: true, music: true, difficulty: 'medium', crt: true } } }
+// ═══════════════════════════════════════════════════════════════
+// SOUND — chiptune synth with master gain + volume control
+// ═══════════════════════════════════════════════════════════════
+class SoundManager {
+    constructor() {
+        this.enabled = true;
+        this.musicEnabled = true;
+        this.volume = 0.6;
+        this.ctx = null;
+        this.masterGain = null;
+        this.unlocked = false;
+        this.musicTimer = null;
+        this.init();
+    }
 
-// Input Handler
-class InputHandler { constructor() { this.keys = {}; this.p1 = { up: false, down: false, left: false, right: false, action: false }; this.p2 = { up: false, down: false, left: false, right: false, action: false }; this.touch = {}; window.addEventListener('keydown', e => this.handle(e, true)); window.addEventListener('keyup', e => this.handle(e, false)); this.setupMobile() } handle(e, state) { if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); this.keys[e.code] = state; if (e.code === 'ArrowUp') this.p1.up = state; if (e.code === 'ArrowDown') this.p1.down = state; if (e.code === 'ArrowLeft') this.p1.left = state; if (e.code === 'ArrowRight') this.p1.right = state; if (e.code === 'Space' || e.code === 'Enter') this.p1.action = state; if (e.code === 'KeyW') this.p2.up = state; if (e.code === 'KeyS') this.p2.down = state; if (e.code === 'KeyA') this.p2.left = state; if (e.code === 'KeyD') this.p2.right = state; if (e.code === 'KeyF') this.p2.action = state; if (e.code === 'Escape' && state) this.onEscape && this.onEscape() } setupMobile() { const btns = document.querySelectorAll('.dpad-btn, .action-btn'); btns.forEach(btn => { const action = btn.dataset.action; btn.addEventListener('touchstart', e => { e.preventDefault(); if (action === 'up') this.p1.up = true; else if (action === 'down') this.p1.down = true; else if (action === 'left') this.p1.left = true; else if (action === 'right') this.p1.right = true; else if (action === 'action') this.p1.action = true }); btn.addEventListener('touchend', e => { e.preventDefault(); if (action === 'up') this.p1.up = false; else if (action === 'down') this.p1.down = false; else if (action === 'left') this.p1.left = false; else if (action === 'right') this.p1.right = false; else if (action === 'action') this.p1.action = false }) }) } }
+    init() {
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            this.ctx = new AC();
+            this.masterGain = this.ctx.createGain();
+            this.masterGain.gain.value = this.volume;
+            this.masterGain.connect(this.ctx.destination);
+        } catch (e) {
+            console.warn('Web Audio unavailable:', e);
+        }
+    }
 
-// UI Manager
-class UI { static showMenu() { const el = document.getElementById('main-menu'); if(el) el.classList.add('active'); } static showGameSelect() {} static showGame() {} static showSettings() {} static hideSettings() {} static updateHighScores() {} static shake() { const el = document.getElementById('game-container') || document.querySelector('.win-content'); if(el) { el.classList.add('shake'); setTimeout(() => el.classList.remove('shake'), 300) } } }
+    /**
+     * Browsers start the AudioContext suspended until a user gesture.
+     * Called from the first keydown / pointerdown / touchstart.
+     */
+    unlock() {
+        if (!this.ctx) return;
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => { });
+        this.unlocked = true;
+    }
 
-class Engine { constructor() { this.cvs = document.getElementById('gameCanvas'); this.ctx = this.cvs.getContext('2d'); this.input = new InputHandler(); this.activeGame = null; this.lastTime = 0; this.overlay = document.getElementById('game-overlay'); this.is2P = false; this.paused = false; this.level = 1; this.lives = 3; this.difficulty = 'medium'; this.settings = Storage.loadSettings(); this.applySettings(); this.bindUI(); this.loop = this.loop.bind(this); requestAnimationFrame(this.loop); this.input.onEscape = () => this.togglePause() } applySettings() { Sound.enabled = this.settings.sound; Sound.musicEnabled = this.settings.music; this.difficulty = this.settings.difficulty; } bindUI() { /* UI binding handled by desktop-os.js */ } setMode(n) { this.is2P = n === 2; if (this.activeGame) this.loadGame(this.activeId) } loadGame(id) { this.activeId = id; this.activeGame = null; this.input.keys = {}; this.paused = false; this.level = 1; this.lives = 3; const GAMES = { mario: Platformer, contra: Shooter, snake: Snake, pong: Pong, tetris: Tetris, breakout: Breakout, invaders: Invaders, racer: Racer, flappy: Flappy, sonic: Runner }; if (GAMES[id]) { this.activeGame = new GAMES[id](this); const titleEl = document.getElementById('game-title'); if(titleEl) titleEl.innerText = this.activeGame.name; this.updateUI(); this.showOverlay(this.activeGame.name, "PRESS SPACE") } } togglePause() { if (!this.activeGame || this.activeGame.state !== 'PLAYING') return; this.paused = !this.paused; if (this.paused) { this.showOverlay('PAUSED', 'PRESS ESC TO RESUME') } else { this.hideOverlay() } } showOverlay(title, msg) { if(this.overlay) { this.overlay.style.display = 'flex'; document.getElementById('overlay-title').innerText = title; document.getElementById('overlay-message').innerHTML = msg } } hideOverlay() { if(this.overlay) this.overlay.style.display = 'none' } updateScore(p1, p2) { const s1 = document.getElementById('p1-score-display'); if(s1) s1.innerText = Math.floor(p1); const s2 = document.getElementById('p2-score-display'); if(s2) s2.innerText = Math.floor(p2); const hi = Storage.getScore(this.activeId); const hd = document.getElementById('high-score-display'); if(hd) hd.innerText = Math.max(hi, Math.floor(p1), Math.floor(p2)) } updateUI() { const ld = document.getElementById('level-display'); if(ld) ld.innerText = this.level; const lv = document.getElementById('lives-display'); if(lv) lv.innerText = this.lives } loop(timestamp) { const dt = Math.min((timestamp - this.lastTime) / 1000, 0.1); this.lastTime = timestamp; this.ctx.fillStyle = CFG.COLORS.BG; this.ctx.fillRect(0, 0, CFG.W, CFG.H); if (this.activeGame) { if (this.activeGame.state === 'READY' || this.activeGame.state === 'OVER') { if (this.input.p1.action || this.input.p2.action) { this.activeGame.start(); this.hideOverlay(); this.input.p1.action = false; this.input.p2.action = false } } else if (this.activeGame.state === 'PLAYING' && !this.paused) { this.activeGame.update(dt); this.activeGame.draw(this.ctx) } else if (this.paused) { this.activeGame.draw(this.ctx) } } requestAnimationFrame(this.loop) } }
+    setVolume(v) {
+        this.volume = Math.max(0, Math.min(1, v));
+        if (this.masterGain) this.masterGain.gain.value = this.volume;
+    }
 
+    /** Single oscillator note. */
+    tone(freq, dur, type = 'square', vol = 0.25) {
+        if (!this.enabled || !this.ctx || !this.masterGain) return;
+        if (this.ctx.state === 'suspended') return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+        gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(this.ctx.currentTime);
+        osc.stop(this.ctx.currentTime + dur);
+    }
 
-// Base Game
-class Game { constructor(e) { this.E = e; this.name = "GAME"; this.state = 'READY'; this.score = { p1: 0, p2: 0 }; this.is2P = e.is2P } start() { this.score = { p1: 0, p2: 0 }; this.E.updateScore(0, 0); this.reset(); this.state = 'PLAYING' } gameOver() { this.state = 'OVER'; const maxScore = Math.max(this.score.p1, this.score.p2); const isNew = Storage.saveScore(this.E.activeId, maxScore); this.E.showOverlay(isNew ? "NEW HIGH SCORE!" : "GAME OVER", `SCORE: ${maxScore}<br>PRESS SPACE`); Sound.explosion() } addScore(p, amt) { if (p === 1) this.score.p1 += amt; else this.score.p2 += amt; this.E.updateScore(this.score.p1, this.score.p2) } reset() { } update(dt) { } draw(ctx) { } }
+    /** Pitch sweep — used for jumps, powerups and explosions. */
+    sweep(from, to, dur, type = 'square', vol = 0.25) {
+        if (!this.enabled || !this.ctx || !this.masterGain) return;
+        if (this.ctx.state === 'suspended') return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(from, this.ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), this.ctx.currentTime + dur);
+        gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(this.ctx.currentTime);
+        osc.stop(this.ctx.currentTime + dur);
+    }
 
-// Platformer
-class Platformer extends Game { constructor(e) { super(e); this.name = "SUPER PIPER" } reset() { this.cam = 0; this.map = this.genMap(); this.p1 = { x: 50, y: 300, w: 28, h: 32, vx: 0, vy: 0, gr: false, dead: false, id: 1 }; this.p2 = this.is2P ? { x: 80, y: 300, w: 28, h: 32, vx: 0, vy: 0, gr: false, dead: false, id: 2 } : null; this.ens = []; for (let i = 0; i < 15; i++)this.ens.push({ x: 400 + i * 300, y: 360, w: 28, h: 28, vx: -50, alive: true }); this.coins = []; for (let i = 0; i < 20; i++)this.coins.push({ x: 500 + i * 200, y: 250 - Math.random() * 100, w: 20, h: 20, taken: false }); this.bgOffset = 0 } genMap() { let m = [{ x: -100, y: 400, w: 10000, h: 80, t: 'floor' }]; for (let i = 0; i < 40; i++) { let x = 300 + i * 250; if (i % 3 === 0) m.push({ x: x, y: 340, w: 40, h: 60, t: 'pipe' }); if (i % 2 !== 0) m.push({ x: x, y: 250, w: 100, h: 20, t: 'brick' }); if (i % 5 === 0) m.push({ x: x + 40, y: 150, w: 30, h: 30, t: 'box' }) } return m } update(dt) { this.bgOffset += dt * 20;[this.p1, this.p2].forEach(p => { if (!p || p.dead) return; let inp = p.id === 1 ? this.E.input.p1 : this.E.input.p2; p.vx = 0; if (inp.left) p.vx = -250; if (inp.right) p.vx = 250; if (inp.up && p.gr) { p.vy = -650; p.gr = false; Sound.jump() } p.vy += CFG.GRAVITY * dt; let nx = p.x + p.vx * dt; if (!this.collide(nx, p.y, p.w, p.h)) p.x = nx; let ny = p.y + p.vy * dt; let col = this.collide(p.x, ny, p.w, p.h); if (col) { if (p.vy > 0) { p.y = col.y - p.h; p.gr = true; p.vy = 0 } else { p.y = col.y + col.h; p.vy = 0 } } else { p.y = ny; p.gr = false } if (p.y > 500) p.dead = true; this.coins.forEach(c => { if (!c.taken && Math.abs(p.x - c.x) < 25 && Math.abs(p.y - c.y) < 25) { c.taken = true; this.addScore(p.id, 100); Sound.coin() } }) }); this.ens.forEach(e => { if (!e.alive) return; e.x += e.vx * dt;[this.p1, this.p2].forEach(p => { if (p && !p.dead && this.rectHit(p, e)) { if (p.vy > 0 && p.y + p.h < e.y + 20) { e.alive = false; p.vy = -300; this.addScore(p.id, 50); Sound.hit() } else { p.dead = true; UI.shake() } } }) }); let focus = this.p1 && !this.p1.dead ? this.p1.x : (this.p2 ? this.p2.x : 0); this.cam = Math.max(0, focus - 200); if ((!this.p1 || this.p1.dead) && (!this.p2 || this.p2.dead)) this.gameOver() } collide(x, y, w, h) { return this.map.find(b => x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) } rectHit(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y } draw(ctx) { ctx.save(); ctx.translate(-Math.floor(this.cam), 0); ctx.fillStyle = CFG.COLORS.SKY; ctx.fillRect(this.cam, 0, CFG.W, CFG.H); ctx.fillStyle = '#FFF'; ctx.globalAlpha = 0.6; ctx.fillRect(this.cam * 0.7 + this.bgOffset, 80, 50, 30); ctx.fillRect(this.cam * 0.5 + this.bgOffset + 200, 120, 70, 40); ctx.globalAlpha = 1; this.map.forEach(b => { ctx.fillStyle = b.t === 'floor' ? CFG.COLORS.BRICK : b.t === 'pipe' ? CFG.COLORS.GREEN : CFG.COLORS.ORANGE; ctx.fillRect(b.x, b.y, b.w, b.h); ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(b.x, b.y, b.w, b.h) }); this.coins.forEach(c => { if (!c.taken) { ctx.fillStyle = CFG.COLORS.YELLOW; ctx.fillRect(c.x, c.y, c.w, c.h) } }); this.ens.forEach(e => { if (e.alive) { ctx.fillStyle = CFG.COLORS.BRICK; ctx.fillRect(e.x, e.y, e.w, e.h) } });[this.p1, this.p2].forEach(p => { if (p && !p.dead) { ctx.fillStyle = p.id === 1 ? CFG.COLORS.RED : CFG.COLORS.GREEN; ctx.fillRect(p.x, p.y, p.w, p.h) } }); ctx.restore() } }
+    /** Filtered white noise — explosions, hits, engine rumble. */
+    noise(dur, vol = 0.2, filterFreq = 1200) {
+        if (!this.enabled || !this.ctx || !this.masterGain) return;
+        if (this.ctx.state === 'suspended') return;
+        const len = Math.floor(this.ctx.sampleRate * dur);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = filterFreq;
+        const gain = this.ctx.createGain();
+        gain.gain.value = vol;
+        src.connect(filter); filter.connect(gain); gain.connect(this.masterGain);
+        src.start();
+    }
 
-// Shooter
-class Shooter extends Game { constructor(e) { super(e); this.name = "CONTRA FORCE" } reset() { this.cam = 0; this.bullets = []; this.ens = []; for (let i = 0; i < 20; i++)this.ens.push({ x: 500 + i * 200, y: 350, w: 24, h: 48, hp: 3, fireT: 0 }); this.boss = { x: 2400, y: 200, w: 100, h: 180, hp: 50, active: false }; this.p1 = { x: 50, y: 300, w: 20, h: 46, vx: 0, vy: 0, gr: false, dead: false, dir: 1, cd: 0, id: 1 }; this.p2 = this.is2P ? { x: 80, y: 300, w: 20, h: 46, vx: 0, vy: 0, gr: false, dead: false, dir: 1, cd: 0, id: 2 } : null; this.explosions = [] } update(dt) { [this.p1, this.p2].forEach(p => { if (!p || p.dead) return; let i = p.id === 1 ? this.E.input.p1 : this.E.input.p2; p.vx = 0; if (i.left) { p.vx = -220; p.dir = -1 } if (i.right) { p.vx = 220; p.dir = 1 } if (i.up && p.gr) { p.vy = -600; p.gr = false; Sound.jump() } p.vy += CFG.GRAVITY * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.y > 352) { p.y = 352; p.vy = 0; p.gr = true } if (p.x < this.cam) p.x = this.cam; if (p.cd > 0) p.cd -= dt; if (i.action && p.cd <= 0) { this.bullets.push({ x: p.x, y: p.y + 10, vx: p.dir * 600, vy: 0, own: p.id }); p.cd = 0.15; Sound.shoot() } }); this.bullets.forEach((b, idx) => { b.x += b.vx * dt; if (b.x < this.cam || b.x > this.cam + CFG.W) this.bullets[idx].dead = true }); this.bullets = this.bullets.filter(b => !b.dead); this.ens.forEach(e => { if (e.hp <= 0) return; if (Math.abs(e.x - (this.cam + 300)) < 400 && e.fireT <= 0) { this.bullets.push({ x: e.x, y: e.y + 10, vx: -300, vy: 0, own: 0 }); e.fireT = 2 } else e.fireT -= dt; this.bullets.forEach(b => { if (b.own > 0 && Math.abs(b.x - e.x) < 20 && Math.abs(b.y - e.y) < 30) { e.hp--; b.dead = true; if (e.hp <= 0) { this.addScore(b.own, 50); this.explosions.push({ x: e.x, y: e.y, t: 0.3 }); Sound.explosion(); UI.shake() } } }) }); if (this.cam > 1800) this.boss.active = true; if (this.boss.active && this.boss.hp > 0) { this.bullets.forEach(b => { if (b.own > 0 && Math.abs(b.x - this.boss.x) < 50 && Math.abs(b.y - this.boss.y) < 90) { this.boss.hp--; b.dead = true; if (this.boss.hp <= 0) { this.addScore(b.own, 5000); this.explosions.push({ x: this.boss.x, y: this.boss.y, t: 0.5 }); Sound.explosion(); UI.shake() } } }) } this.explosions.forEach((ex, i) => { ex.t -= dt; if (ex.t <= 0) this.explosions.splice(i, 1) }); let focus = this.p1 && !this.p1.dead ? this.p1.x : (this.p2 ? this.p2.x : this.cam); if (focus > this.cam + 300) this.cam = focus - 300; this.bullets.forEach(b => { if (b.own === 0) { [this.p1, this.p2].forEach(p => { if (p && !p.dead && Math.abs(b.x - p.x) < 15 && Math.abs(b.y - p.y) < 25) { p.dead = true; UI.shake() } }) } }); if ((!this.p1 || this.p1.dead) && (!this.p2 || this.p2.dead)) this.gameOver() } draw(ctx) { ctx.save(); ctx.translate(-Math.floor(this.cam), 0); ctx.fillStyle = '#051005'; ctx.fillRect(this.cam, 0, CFG.W, CFG.H); ctx.fillStyle = '#103010'; ctx.fillRect(this.cam, 400, CFG.W, 80); for (let i = 0; i < 30; i++) { ctx.fillStyle = '#183818'; ctx.fillRect(this.cam * 0.6 + i * 200, 200, 40, 200) } this.ens.forEach(e => { if (e.hp > 0) { ctx.fillStyle = CFG.COLORS.RED; ctx.fillRect(e.x, e.y, e.w, e.h) } }); if (this.boss.active && this.boss.hp > 0) { ctx.fillStyle = '#444'; ctx.fillRect(this.boss.x, this.boss.y, this.boss.w, this.boss.h); ctx.fillStyle = CFG.COLORS.RED; ctx.fillRect(this.boss.x + 20, this.boss.y + 50, 60, 60) } this.explosions.forEach(ex => { ctx.fillStyle = CFG.COLORS.ORANGE; ctx.globalAlpha = ex.t; ctx.fillRect(ex.x, ex.y, 40, 40); ctx.globalAlpha = 1 });[this.p1, this.p2].forEach(p => { if (p && !p.dead) { ctx.fillStyle = p.id === 1 ? CFG.COLORS.BLUE : CFG.COLORS.RED; ctx.fillRect(p.x, p.y, p.w, p.h) } }); this.bullets.forEach(b => { ctx.fillStyle = b.own > 0 ? CFG.COLORS.YELLOW : '#FFF'; ctx.fillRect(b.x, b.y, 8, 4) }); ctx.restore() } }
+    beep(freq, dur) { this.tone(freq, dur); }
+    jump() { this.sweep(320, 640, 0.14, 'square', 0.22); }
+    doubleJump() { this.sweep(480, 900, 0.12, 'square', 0.2); }
+    shoot() { this.sweep(900, 260, 0.07, 'square', 0.16); }
+    hit() { this.sweep(300, 90, 0.12, 'sawtooth', 0.22); }
+    coin() { this.tone(988, 0.06, 'square', 0.2); setTimeout(() => this.tone(1319, 0.11, 'square', 0.2), 55); }
+    explosion() { this.noise(0.38, 0.3, 900); this.sweep(180, 40, 0.35, 'sawtooth', 0.16); }
+    powerup() { [523, 659, 784, 1047].forEach((n, i) => setTimeout(() => this.tone(n, 0.09, 'square', 0.2), i * 60)); }
+    extraLife() { [659, 784, 988, 1319].forEach((n, i) => setTimeout(() => this.tone(n, 0.11, 'triangle', 0.22), i * 80)); }
+    levelUp() { [523, 659, 784, 1047, 1319].forEach((n, i) => setTimeout(() => this.tone(n, 0.1, 'square', 0.2), i * 70)); }
+    bossWarn() { [220, 175].forEach((n, i) => setTimeout(() => this.tone(n, 0.3, 'sawtooth', 0.25), i * 300)); }
+    bossHit() { this.tone(150, 0.09, 'sawtooth', 0.3); this.noise(0.12, 0.2, 700); }
+    bossDie() { for (let i = 0; i < 8; i++) setTimeout(() => { this.noise(0.2, 0.25, 800); this.tone(500 - i * 50, 0.12, 'sawtooth', 0.22); }, i * 110); }
+    gameOver() { [523, 494, 440, 392, 330, 262].forEach((n, i) => setTimeout(() => this.tone(n, 0.22, 'triangle', 0.25), i * 160)); }
 
-// Snake
-class Snake extends Game { constructor(e) { super(e); this.name = "NEON SNAKE" } reset() { this.p1 = { b: [{ x: 10, y: 10 }], d: { x: 0, y: -1 }, dead: false }; this.p2 = this.is2P ? { b: [{ x: 20, y: 20 }], d: { x: 0, y: -1 }, dead: false } : null; this.food = { x: 15, y: 15 }; this.t = 0 } update(dt) { this.t += dt; if (this.t < 0.1) return; this.t = 0; let updateSnake = (p, inp) => { if (p.dead) return; if (inp.left && p.d.x !== 1) p.d = { x: -1, y: 0 }; if (inp.right && p.d.x !== -1) p.d = { x: 1, y: 0 }; if (inp.up && p.d.y !== 1) p.d = { x: 0, y: -1 }; if (inp.down && p.d.y !== -1) p.d = { x: 0, y: 1 }; let h = { x: p.b[0].x + p.d.x, y: p.b[0].y + p.d.y }; if (h.x < 0 || h.x >= 32 || h.y < 0 || h.y >= 24 || p.b.some(s => s.x === h.x && s.y === h.y)) { p.dead = true; UI.shake(); return } p.b.unshift(h); if (h.x === this.food.x && h.y === this.food.y) { this.addScore(p === this.p1 ? 1 : 2, 10); this.food = { x: Math.floor(Math.random() * 32), y: Math.floor(Math.random() * 24) }; Sound.coin() } else p.b.pop() }; updateSnake(this.p1, this.E.input.p1); if (this.p2) updateSnake(this.p2, this.E.input.p2); if (this.p1.dead && (!this.p2 || this.p2.dead)) this.gameOver() } draw(ctx) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 640, 480); let drawS = (p, c) => { if (!p || p.dead) return; p.b.forEach((b, i) => { ctx.fillStyle = c; ctx.globalAlpha = 1 - i * 0.01; ctx.fillRect(b.x * 20, b.y * 20, 18, 18) }); ctx.globalAlpha = 1 }; drawS(this.p1, CFG.COLORS.GREEN); drawS(this.p2, CFG.COLORS.BLUE); ctx.fillStyle = CFG.COLORS.RED; ctx.fillRect(this.food.x * 20, this.food.y * 20, 18, 18) } }
+    toggle() { this.enabled = !this.enabled; if (!this.enabled) this.stopMusic(); return this.enabled; }
+    toggleMusic() { this.musicEnabled = !this.musicEnabled; if (!this.musicEnabled) this.stopMusic(); return this.musicEnabled; }
 
-// Pong
-class Pong extends Game { constructor(e) { super(e); this.name = "PONG" } reset() { this.y1 = 200; this.y2 = 200; this.b = { x: 320, y: 240, vx: 300, vy: 200 } } update(dt) { if (this.E.input.p1.up) this.y1 -= 400 * dt; if (this.E.input.p1.down) this.y1 += 400 * dt; this.y1 = Math.max(0, Math.min(380, this.y1)); if (this.is2P) { if (this.E.input.p2.up) this.y2 -= 400 * dt; if (this.E.input.p2.down) this.y2 += 400 * dt } else { this.y2 += (this.b.y - this.y2 - 50) * 3 * dt } this.y2 = Math.max(0, Math.min(380, this.y2)); this.b.x += this.b.vx * dt; this.b.y += this.b.vy * dt; if (this.b.y < 0 || this.b.y > 470) this.b.vy *= -1; if ((this.b.x < 30 && Math.abs(this.b.y - this.y1 - 50) < 60) || (this.b.x > 600 && Math.abs(this.b.y - this.y2 - 50) < 60)) { this.b.vx *= -1.1; Sound.hit() } if (this.b.x < 0) { this.addScore(2, 1); this.b = { x: 320, y: 240, vx: 300, vy: 200 } } if (this.b.x > 640) { this.addScore(1, 1); this.b = { x: 320, y: 240, vx: -300, vy: 200 } } } draw(ctx) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 640, 480); ctx.fillStyle = '#FFF'; ctx.fillRect(318, 0, 4, 480); ctx.fillRect(10, this.y1, 15, 100); ctx.fillRect(615, this.y2, 15, 100); ctx.fillRect(this.b.x, this.b.y, 10, 10) } }
+    /** Looping bass arpeggio — deliberately sparse so it never fights the SFX. */
+    startMusic(pattern) {
+        this.stopMusic();
+        if (!this.musicEnabled || !this.enabled || !this.ctx) return;
+        const notes = pattern || [131, 165, 196, 165, 147, 175, 208, 175];
+        let i = 0;
+        const step = () => {
+            if (!this.musicEnabled || !this.enabled) return;
+            this.tone(notes[i % notes.length], 0.18, 'triangle', 0.07);
+            i++;
+            this.musicTimer = setTimeout(step, 260);
+        };
+        step();
+    }
 
-// Tetris
-class Tetris extends Game { constructor(e) { super(e); this.name = "TETRIS" } reset() { this.grid = []; for (let i = 0; i < 20; i++)this.grid.push(new Array(10).fill(0)); this.spawn(); this.t = 0 } spawn() { this.cur = { x: 4, y: 0, s: [[1, 1], [1, 1]] }; if (this.chk(0, 0)) this.gameOver() } chk(dx, dy) { return this.cur.s.some((r, y) => r.some((c, x) => c && (this.cur.y + y + dy >= 20 || this.cur.x + x + dx < 0 || this.cur.x + x + dx >= 10 || (this.cur.y + y + dy >= 0 && this.grid[this.cur.y + y + dy][this.cur.x + x + dx])))) } update(dt) { this.t += dt; let i = this.E.input.p1; if (i.left && !this.chk(-1, 0)) { this.cur.x--; i.left = false } if (i.right && !this.chk(1, 0)) { this.cur.x++; i.right = false } if (this.t > (i.down ? 0.05 : 0.5)) { this.t = 0; if (!this.chk(0, 1)) this.cur.y++; else { this.cur.s.forEach((r, y) => r.forEach((c, x) => { if (c) this.grid[this.cur.y + y][this.cur.x + x] = 1 })); this.grid.forEach((r, y) => { if (r.every(c => c)) { this.grid.splice(y, 1); this.grid.unshift(new Array(10).fill(0)); this.addScore(1, 100); Sound.coin() } }); this.spawn() } } if (i.up) { let ns = this.cur.s[0].map((_, i) => this.cur.s.map(r => r[i]).reverse()); this.cur.s = ns; if (this.chk(0, 0)) this.cur.s = this.cur.s[0].map((_, i) => this.cur.s.map(r => r[r.length - i - 1])); i.up = false } } draw(ctx) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 640, 480); let off = 200; for (let y = 0; y < 20; y++)for (let x = 0; x < 10; x++)if (this.grid[y][x]) { ctx.fillStyle = CFG.COLORS.BLUE; ctx.fillRect(off + x * 24, y * 24, 22, 22) } this.cur.s.forEach((r, y) => r.forEach((c, x) => { if (c) { ctx.fillStyle = CFG.COLORS.RED; ctx.fillRect(off + (this.cur.x + x) * 24, (this.cur.y + y) * 24, 22, 22) } })); ctx.strokeStyle = '#333'; ctx.strokeRect(off, 0, 240, 480) } }
+    stopMusic() {
+        if (this.musicTimer) { clearTimeout(this.musicTimer); this.musicTimer = null; }
+    }
+}
 
-// Breakout  
-class Breakout extends Game { constructor(e) { super(e); this.name = "BREAKOUT" } reset() { this.p = 280; this.b = { x: 320, y: 400, vx: 200, vy: -300 }; this.ks = []; for (let r = 0; r < 5; r++)for (let c = 0; c < 8; c++)this.ks.push({ x: c * 75 + 20, y: r * 30 + 50, a: true }) } update(dt) { if (this.E.input.p1.left) this.p -= 500 * dt; if (this.E.input.p1.right) this.p += 500 * dt; this.p = Math.max(0, Math.min(540, this.p)); this.b.x += this.b.vx * dt; this.b.y += this.b.vy * dt; if (this.b.x < 0 || this.b.x > 630) this.b.vx *= -1; if (this.b.y < 0) this.b.vy *= -1; if (this.b.y > 440 && this.b.x > this.p && this.b.x < this.p + 100) { this.b.vy = -Math.abs(this.b.vy); Sound.hit() } if (this.b.y > 480) this.gameOver(); this.ks.forEach(k => { if (k.a && this.b.x > k.x && this.b.x < k.x + 70 && this.b.y > k.y && this.b.y < k.y + 25) { k.a = false; this.b.vy *= -1; this.addScore(1, 100); Sound.coin() } }) } draw(ctx) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 640, 480); this.ks.forEach(k => { if (k.a) { ctx.fillStyle = CFG.COLORS.ORANGE; ctx.fillRect(k.x, k.y, 70, 25) } }); ctx.fillStyle = CFG.COLORS.BLUE; ctx.fillRect(this.p, 450, 100, 15); ctx.fillStyle = '#FFF'; ctx.fillRect(this.b.x, this.b.y, 10, 10) } }
+// Exposed on window so the desktop shell and games share one instance.
+window.Sound = new SoundManager();
+const Sound = window.Sound;
 
-// Invaders — proper Space Invaders movement with edge detection
-class Invaders extends Game { constructor(e) { super(e); this.name = "INVADERS" } reset() { this.p = 300; this.ens = []; this.colors = ['#ff4444','#ff8800','#ffee00','#44ff44','#44ccff']; for (let y = 0; y < 5; y++) for (let x = 0; x < 8; x++) this.ens.push({ x: x * 50 + 100, y: y * 40 + 50, a: true, c: this.colors[y] }); this.bs = []; this.ebs = []; this.dir = 1; this.mt = 0; this.cd = 0; this.moveSpeed = 10; this.dropAmount = 20 } update(dt) { if (this.E.input.p1.left) this.p = Math.max(10, this.p - 300 * dt); if (this.E.input.p1.right) this.p = Math.min(600, this.p + 300 * dt); if (this.E.input.p1.action && this.cd <= 0) { this.bs.push({ x: this.p + 15, y: 430 }); this.cd = 0.35; Sound.shoot() } if (this.cd > 0) this.cd -= dt; this.bs.forEach((b, i) => { b.y -= 500 * dt; if (b.y < 0) this.bs.splice(i, 1) }); this.mt += dt; if (this.mt > 0.6) { this.mt = 0; let minX = 640, maxX = 0; this.ens.forEach(e => { if (e.a) { minX = Math.min(minX, e.x); maxX = Math.max(maxX, e.x + 30) } }); let nextX = this.dir > 0 ? maxX + this.moveSpeed : minX - this.moveSpeed; if (nextX > 620 || nextX < 20) { this.ens.forEach(e => e.y += this.dropAmount); this.dir *= -1 } else { this.ens.forEach(e => { if (e.a) e.x += this.moveSpeed * this.dir }) } } if (Math.random() < 0.015) { const alive = this.ens.filter(e => e.a); if (alive.length) { const shooter = alive[Math.floor(Math.random() * alive.length)]; this.ebs.push({ x: shooter.x + 15, y: shooter.y + 20 }) } } this.ebs.forEach((b, i) => { b.y += 250 * dt; if (b.y > 480) this.ebs.splice(i, 1) }); this.ebs.forEach((b, i) => { if (Math.abs(b.x - this.p - 15) < 18 && Math.abs(b.y - 450) < 15) { this.ebs.splice(i, 1); this.gameOver(); UI.shake() } }); this.bs.forEach((b, i) => { this.ens.forEach(e => { if (e.a && Math.abs(b.x - e.x - 15) < 18 && Math.abs(b.y - e.y - 10) < 15) { e.a = false; this.bs.splice(i, 1); this.addScore(1, 50); Sound.explosion() } }) }); if (this.ens.every(e => !e.a)) { this.moveSpeed += 2; this.reset() } if (this.ens.some(e => e.a && e.y > 430)) { this.gameOver(); UI.shake() } } draw(ctx) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 640, 480); this.ens.forEach(e => { if (e.a) { ctx.fillStyle = e.c; ctx.fillRect(e.x, e.y, 30, 20); ctx.fillStyle = '#000'; ctx.fillRect(e.x+6, e.y+6, 5, 5); ctx.fillRect(e.x+19, e.y+6, 5, 5); ctx.fillRect(e.x+4, e.y+14, 4, 3); ctx.fillRect(e.x+22, e.y+14, 4, 3) } }); ctx.fillStyle = '#0f0'; ctx.fillRect(this.p, 450, 30, 8); ctx.fillRect(this.p+10, 442, 10, 8); this.bs.forEach(b => { ctx.fillStyle = '#FFF'; ctx.fillRect(b.x, b.y, 3, 10) }); this.ebs.forEach(b => { ctx.fillStyle = '#f44'; ctx.fillRect(b.x, b.y, 3, 10) }) } }
+// ═══════════════════════════════════════════════════════════════
+// STORAGE — high scores + settings, namespaced in localStorage
+//
+// NOTE: named GameStorage, not Storage — `Storage` is a built-in,
+// non-configurable browser global (the DOM Storage interface). A
+// top-level `class Storage` or `const Storage` collides with it and
+// throws "Identifier 'Storage' has already been declared", silently
+// aborting this entire file. Exposing it as `window.Storage` below is
+// a plain property assignment, which is safe; every other file in
+// this app refers to it as the bare identifier `Storage`, which
+// resolves through `window.Storage` at call time.
+// ═══════════════════════════════════════════════════════════════
+class GameStorage {
+    static save(key, val) {
+        try { localStorage.setItem('arcade_' + key, JSON.stringify(val)); } catch (e) { }
+    }
+    static load(key) {
+        try { return JSON.parse(localStorage.getItem('arcade_' + key)); } catch (e) { return null; }
+    }
+    static saveScore(game, score) {
+        const saved = this.load('scores') || {};
+        if (!saved[game] || score > saved[game]) {
+            saved[game] = score;
+            this.save('scores', saved);
+            return true;
+        }
+        return false;
+    }
+    static getScore(game) {
+        const saved = this.load('scores') || {};
+        return saved[game] || 0;
+    }
+    static getAllScores() { return this.load('scores') || {}; }
+    static resetScores() { this.save('scores', {}); }
+    static saveSettings(s) { this.save('settings', s); }
+    static loadSettings() {
+        const s = this.load('settings') || {};
+        return {
+            sound: s.sound !== false,
+            music: s.music !== false,
+            crt: s.crt !== false,
+            volume: typeof s.volume === 'number' ? s.volume : 0.6,
+            difficulty: s.difficulty || 'medium'
+        };
+    }
+}
+window.Storage = GameStorage;
 
-// Racer — with lanes and progressive speed
-class Racer extends Game { constructor(e) { super(e); this.name = "RACER" } reset() { this.p1 = { x: 280, dead: false }; this.p2 = this.is2P ? { x: 350, dead: false } : null; this.ens = []; this.spd = 300; this.road = 0; this.dist = 0 } update(dt) { this.spd = 300 + this.dist * 0.5; [this.p1, this.p2].forEach(p => { if (!p || p.dead) return; let i = p === this.p1 ? this.E.input.p1 : this.E.input.p2; if (i.left) p.x = Math.max(110, p.x - 300 * dt); if (i.right) p.x = Math.min(490, p.x + 300 * dt) }); if (Math.random() < 0.025 + this.dist * 0.00003) this.ens.push({ x: Math.random() * 380 + 120, y: -60, w: 36, h: 60, c: ['#c00','#00c','#880','#088'][Math.floor(Math.random()*4)] }); this.ens.forEach(e => e.y += this.spd * dt); this.ens = this.ens.filter(e => e.y < 520); this.ens.forEach(e => { [this.p1, this.p2].forEach(p => { if (p && !p.dead && Math.abs(p.x + 18 - e.x - 18) < 34 && Math.abs(400 - e.y) < 50) { this.gameOver(); UI.shake() } }) }); this.road += this.spd * dt; this.dist += dt; this.addScore(1, 1) } draw(ctx) { ctx.fillStyle = '#2d5a2d'; ctx.fillRect(0, 0, 640, 480); ctx.fillStyle = '#444'; ctx.fillRect(100, 0, 440, 480); ctx.fillStyle = '#555'; for (let y = (this.road % 40) - 40; y < 500; y += 40) { ctx.fillRect(318, y, 4, 20) } ctx.strokeStyle = '#fff'; ctx.setLineDash([20, 15]); ctx.lineDashOffset = -this.road; ctx.beginPath(); ctx.moveTo(210, 0); ctx.lineTo(210, 480); ctx.moveTo(430, 0); ctx.lineTo(430, 480); ctx.stroke(); ctx.setLineDash([]); [this.p1, this.p2].forEach(p => { if (p && !p.dead) { ctx.fillStyle = p === this.p1 ? '#e22' : '#22e'; ctx.fillRect(p.x, 390, 36, 60); ctx.fillStyle = '#fff'; ctx.fillRect(p.x+4, 396, 10, 6); ctx.fillRect(p.x+22, 396, 10, 6); ctx.fillStyle = '#111'; ctx.fillRect(p.x+2, 436, 8, 8); ctx.fillRect(p.x+26, 436, 8, 8) } }); this.ens.forEach(e => { ctx.fillStyle = e.c; ctx.fillRect(e.x, e.y, e.w, e.h) }) } }
+// ═══════════════════════════════════════════════════════════════
+// INPUT — keyboard (P1 arrows/space, P2 WASD/F) + touch/mouse pad
+// ═══════════════════════════════════════════════════════════════
+class InputHandler {
+    constructor() {
+        this.keys = {};
+        this.p1 = this.blank();
+        this.p2 = this.blank();
+        this.onEscape = null;
 
-// Flappy — improved collision with proper gap geometry
-class Flappy extends Game { constructor(e) { super(e); this.name = "FLAP" } reset() { this.y = 200; this.vy = 0; this.ps = []; this.t = 0; this.sc = 0; this.gap = 130; this.birdW = 24; this.birdH = 20 } update(dt) { if (this.E.input.p1.action || this.E.input.p1.up) { this.vy = -330; Sound.jump(); this.E.input.p1.action = false; this.E.input.p1.up = false } this.vy += 900 * dt; this.y += this.vy * dt; this.t += dt; if (this.t > 1.6) { this.t = 0; const gapY = Math.random() * 220 + 100; this.ps.push({ x: 660, gapY: gapY, scored: false }) } this.ps.forEach(p => p.x -= 180 * dt); this.ps = this.ps.filter(p => p.x > -60); this.ps.forEach(p => { const birdL = 50, birdR = 50 + this.birdW, birdT = this.y, birdB = this.y + this.birdH; const pipeL = p.x, pipeR = p.x + 52; if (birdR > pipeL && birdL < pipeR) { if (birdT < p.gapY || birdB > p.gapY + this.gap) { this.gameOver(); UI.shake() } } if (!p.scored && p.x + 52 < 50) { p.scored = true; this.addScore(1, 10); Sound.coin() } }); if (this.y < 0 || this.y + this.birdH > 480) { this.gameOver(); UI.shake() } } draw(ctx) { ctx.fillStyle = '#70c5ce'; ctx.fillRect(0, 0, 640, 480); for (let i = 0; i < 3; i++) { ctx.fillStyle = '#e8f4e0'; ctx.beginPath(); ctx.arc(120 + i * 220, 80 + i * 30, 40, 0, Math.PI * 2); ctx.fill(); ctx.arc(150 + i * 220, 70 + i * 30, 50, 0, Math.PI * 2); ctx.fill() } ctx.fillStyle = '#ded895'; ctx.fillRect(0, 460, 640, 20); this.ps.forEach(p => { ctx.fillStyle = '#73bf2e'; ctx.fillRect(p.x, 0, 52, p.gapY); ctx.fillRect(p.x, p.gapY + this.gap, 52, 480); ctx.fillStyle = '#5a9e24'; ctx.fillRect(p.x - 3, p.gapY - 22, 58, 22); ctx.fillRect(p.x - 3, p.gapY + this.gap, 58, 22) }); ctx.fillStyle = '#f7dc6f'; ctx.fillRect(50, this.y, this.birdW, this.birdH); ctx.fillStyle = '#e67e22'; ctx.fillRect(50 + this.birdW, this.y + 8, 8, 5); ctx.fillStyle = '#fff'; ctx.fillRect(55, this.y + 3, 8, 8); ctx.fillStyle = '#000'; ctx.fillRect(59, this.y + 5, 4, 4) } }
+        window.addEventListener('keydown', e => this.handleKey(e, true));
+        window.addEventListener('keyup', e => this.handleKey(e, false));
 
-// Runner — with varied obstacles and progressive speed
-class Runner extends Game { constructor(e) { super(e); this.name = "RUNNER" } reset() { this.y = 350; this.vy = 0; this.gr = true; this.obs = []; this.t = 0; this.spd = 300; this.dist = 0; this.clouds = Array.from({length:4}, () => ({x: Math.random()*640, y: Math.random()*100+30, w: Math.random()*40+30})) } update(dt) { this.spd = 300 + this.dist * 5; this.dist += dt; if ((this.E.input.p1.action || this.E.input.p1.up) && this.gr) { this.vy = -600; this.gr = false; Sound.jump(); this.E.input.p1.action = false; this.E.input.p1.up = false } if (this.E.input.p1.down && !this.gr) { this.vy += 2500 * dt } this.vy += 1500 * dt; this.y += this.vy * dt; if (this.y > 350) { this.y = 350; this.vy = 0; this.gr = true } this.t += dt; const spawnTime = Math.max(0.5, 1.5 - this.dist * 0.02); if (this.t > spawnTime) { this.t = 0; const type = Math.random(); if (type < 0.4) this.obs.push({ x: 660, h: 30, w: 20, c: '#e74c3c', type: 'small' }); else if (type < 0.7) this.obs.push({ x: 660, h: 55, w: 25, c: '#8e44ad', type: 'tall' }); else this.obs.push({ x: 660, h: 25, w: 50, c: '#e67e22', type: 'wide' }) } this.obs.forEach(o => o.x -= this.spd * dt); this.obs = this.obs.filter(o => o.x > -60); this.obs.forEach(o => { if (o.x < 130 && o.x + o.w > 100 && this.y + 50 > 400 - o.h) { this.gameOver(); UI.shake() } }); this.clouds.forEach(c => { c.x -= 30 * dt; if (c.x < -50) c.x = 660 }); this.addScore(1, 1) } draw(ctx) { ctx.fillStyle = '#1a1a2e'; ctx.fillRect(0, 0, 640, 480); const stars = [50,120,200,300,400,500,550,80,350,450]; stars.forEach((x,i) => { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(x, 20+i*12, 2, 2) }); this.clouds.forEach(c => { ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(c.x, c.y, c.w, 12) }); ctx.fillStyle = '#2d2d44'; ctx.fillRect(0, 400, 640, 80); ctx.fillStyle = '#3d3d5c'; ctx.fillRect(0, 398, 640, 3); ctx.fillStyle = '#3498db'; ctx.fillRect(100, this.y, 30, 50); ctx.fillStyle = '#2980b9'; ctx.fillRect(105, this.y+5, 20, 15); this.obs.forEach(o => { ctx.fillStyle = o.c; ctx.fillRect(o.x, 400 - o.h, o.w, o.h); ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(o.x, 400 - o.h, o.w, 3) }); ctx.fillStyle = '#fff'; ctx.font = '10px monospace'; ctx.fillText(Math.floor(this.dist * 100) + 'm', 560, 30) } }
+        // Audio must be resumed from inside a user gesture (Chrome autoplay policy).
+        const unlock = () => window.Sound && window.Sound.unlock();
+        ['keydown', 'pointerdown', 'touchstart', 'mousedown'].forEach(ev =>
+            window.addEventListener(ev, unlock, { passive: true }));
 
+        this.setupMobile();
+    }
 
-// Engine initialization is handled by desktop-os.js
-// window.onload = () => { UI.showMenu(); new Engine() };
+    blank() { return { up: false, down: false, left: false, right: false, action: false, alt: false }; }
+
+    /** Clear all held state — used when switching games so keys don't stick. */
+    clear() {
+        this.keys = {};
+        this.p1 = this.blank();
+        this.p2 = this.blank();
+    }
+
+    handleKey(e, state) {
+        const gameKeys = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+        if (gameKeys.includes(e.code) && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) {
+            e.preventDefault();
+        }
+        this.keys[e.code] = state;
+
+        // Player 1 — arrows + space/enter
+        if (e.code === 'ArrowUp') this.p1.up = state;
+        if (e.code === 'ArrowDown') this.p1.down = state;
+        if (e.code === 'ArrowLeft') this.p1.left = state;
+        if (e.code === 'ArrowRight') this.p1.right = state;
+        if (e.code === 'Space' || e.code === 'Enter') this.p1.action = state;
+        if (e.code === 'ShiftRight' || e.code === 'ControlRight') this.p1.alt = state;
+
+        // Player 2 — WASD + F
+        if (e.code === 'KeyW') this.p2.up = state;
+        if (e.code === 'KeyS') this.p2.down = state;
+        if (e.code === 'KeyA') this.p2.left = state;
+        if (e.code === 'KeyD') this.p2.right = state;
+        if (e.code === 'KeyF' || e.code === 'KeyG') this.p2.action = state;
+        if (e.code === 'KeyQ') this.p2.alt = state;
+
+        if (e.code === 'Escape' && state && this.onEscape) this.onEscape();
+    }
+
+    /**
+     * Touch/mouse D-pad. Uses pointer events so the on-screen pad also works
+     * with a mouse, and binds on document so buttons added later still register.
+     */
+    setupMobile() {
+        const setBtn = (action, player, state) => {
+            const pad = player === 2 ? this.p2 : this.p1;
+            if (action in pad) pad[action] = state;
+        };
+
+        const down = (e) => {
+            const btn = e.target.closest('.dpad-btn, .action-btn');
+            if (!btn) return;
+            e.preventDefault();
+            btn.classList.add('pressed');
+            setBtn(btn.dataset.action, Number(btn.dataset.player) || 1, true);
+            if (window.Sound) window.Sound.unlock();
+        };
+        const up = (e) => {
+            // Release every button — pointerup can land outside the original target.
+            document.querySelectorAll('.dpad-btn.pressed, .action-btn.pressed').forEach(btn => {
+                btn.classList.remove('pressed');
+                setBtn(btn.dataset.action, Number(btn.dataset.player) || 1, false);
+            });
+        };
+
+        document.addEventListener('pointerdown', down, { passive: false });
+        document.addEventListener('pointerup', up);
+        document.addEventListener('pointercancel', up);
+        // Releasing outside the window would otherwise leave a direction stuck on.
+        window.addEventListener('blur', () => { this.clear(); up(); });
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UI — screen shake + toast, shared by every game
+// ═══════════════════════════════════════════════════════════════
+class UI {
+    static shake(intensity) {
+        const el = document.querySelector('#game-window .win-content');
+        if (!el) return;
+        el.style.setProperty('--shake', (intensity || 4) + 'px');
+        el.classList.add('shake');
+        clearTimeout(UI._shakeTimer);
+        UI._shakeTimer = setTimeout(() => el.classList.remove('shake'), 260);
+    }
+    static toast(msg, type) {
+        if (typeof showToast === 'function') showToast(msg, type);
+    }
+    // No-ops kept so any legacy call sites stay harmless.
+    static showMenu() { }
+    static showGameSelect() { }
+    static showGame() { }
+    static showSettings() { }
+    static hideSettings() { }
+    static updateHighScores() { }
+}
+window.UI = UI;
+
+// ═══════════════════════════════════════════════════════════════
+// ENGINE — game loop, lives, levels, difficulty
+// ═══════════════════════════════════════════════════════════════
+class Engine {
+    constructor() {
+        this.cvs = document.getElementById('gameCanvas');
+        this.ctx = this.cvs.getContext('2d', { alpha: false });
+        this.ctx.imageSmoothingEnabled = false;
+        this.input = new InputHandler();
+
+        this.activeGame = null;
+        this.activeId = null;
+        this.lastTime = 0;
+        this.is2P = false;
+        this.paused = false;
+        this.level = 1;
+        this.lives = 3;
+        this.maxLives = 3;
+        this.survivalTime = 0;
+        this.overlay = document.getElementById('game-overlay');
+
+        this.settings = Storage.loadSettings();
+        this.difficulty = this.settings.difficulty;
+        this.applySettings();
+
+        this.input.onEscape = () => this.togglePause();
+        this.loop = this.loop.bind(this);
+        requestAnimationFrame(this.loop);
+    }
+
+    applySettings() {
+        Sound.enabled = this.settings.sound;
+        Sound.musicEnabled = this.settings.music;
+        Sound.setVolume(this.settings.volume);
+        this.difficulty = this.settings.difficulty;
+        document.body.classList.toggle('crt', this.settings.crt);
+    }
+
+    /** Difficulty as a speed/spawn-rate multiplier (easy .8 / med 1.0 / hard 1.2). */
+    get diffMul() { return { easy: 0.8, medium: 1.0, hard: 1.2 }[this.difficulty] ?? 1.0; }
+    /** Difficulty as an index for per-tier lookup tables. */
+    get diffIndex() { return { easy: 0, medium: 1, hard: 2 }[this.difficulty] ?? 1; }
+    /** Starting lives shrink as difficulty rises. */
+    get startLives() { return [5, 3, 2][this.diffIndex]; }
+
+    setMode(n) {
+        this.is2P = n === 2;
+        if (this.activeId) this.loadGame(this.activeId);
+    }
+
+    loadGame(id) {
+        const GAMES = window.GAMES || {};
+        if (!GAMES[id]) { console.warn('Unknown game:', id); return; }
+
+        // Full teardown so nothing survives from the previous session.
+        this.disposeGame();
+
+        this.activeId = id;
+        this.input.clear();
+        this.paused = false;
+        this.level = 1;
+        this.maxLives = this.startLives;
+        this.lives = this.maxLives;
+        this.survivalTime = 0;
+
+        this.activeGame = new GAMES[id](this);
+        this.updateUI();
+        this.updateScore(0, 0);
+        const hi = Storage.getScore(id);
+        this.showOverlay(this.activeGame.name,
+            `PRESS <span class="blink">SPACE</span> TO START<br><br>` +
+            `<small>HI-SCORE ${String(hi).padStart(6, '0')}</small>`);
+    }
+
+    /** Stop the current game and release its state. */
+    disposeGame() {
+        if (this.activeGame) {
+            if (typeof this.activeGame.dispose === 'function') this.activeGame.dispose();
+            this.activeGame.state = 'OVER';
+        }
+        this.activeGame = null;
+        Sound.stopMusic();
+        this.ctx.fillStyle = CFG.PAL.BLACK;
+        this.ctx.fillRect(0, 0, CFG.W, CFG.H);
+    }
+
+    /** Restart the current game from a clean slate. */
+    restart() {
+        if (!this.activeId) return;
+        this.loadGame(this.activeId);
+    }
+
+    togglePause() {
+        if (!this.activeGame || this.activeGame.state !== 'PLAYING') return;
+        this.paused = !this.paused;
+        if (this.paused) {
+            Sound.stopMusic();
+            this.showOverlay('PAUSED', 'PRESS <span class="blink">ESC</span> TO RESUME');
+        } else {
+            this.hideOverlay();
+            if (this.activeGame.musicPattern) Sound.startMusic(this.activeGame.musicPattern);
+        }
+    }
+
+    showOverlay(title, msg) {
+        if (!this.overlay) return;
+        this.overlay.style.display = 'flex';
+        const t = document.getElementById('overlay-title');
+        const m = document.getElementById('overlay-message');
+        if (t) t.textContent = title;
+        if (m) m.innerHTML = msg;
+    }
+
+    hideOverlay() {
+        if (this.overlay) this.overlay.style.display = 'none';
+    }
+
+    updateScore(p1, p2) {
+        const el = document.getElementById('status-score');
+        const hiEl = document.getElementById('status-hiscore');
+        const best = Math.max(Math.floor(p1 || 0), Math.floor(p2 || 0));
+        if (el) el.textContent = 'Score: ' + best;
+        if (hiEl) hiEl.textContent = 'Hi: ' + Math.max(Storage.getScore(this.activeId), best);
+    }
+
+    updateUI() {
+        const lives = document.getElementById('status-lives');
+        const lvl = document.getElementById('status-level');
+        if (lives) lives.textContent = '❤️ ' + Math.max(0, this.lives);
+        if (lvl) lvl.textContent = 'Lvl ' + this.level;
+    }
+
+    loop(timestamp) {
+        // Clamp dt so an alt-tab pause doesn't teleport everything.
+        const dt = Math.min((timestamp - this.lastTime) / 1000, 1 / 20) || 0;
+        this.lastTime = timestamp;
+
+        const ctx = this.ctx;
+        ctx.fillStyle = CFG.PAL.BLACK;
+        ctx.fillRect(0, 0, CFG.W, CFG.H);
+
+        const g = this.activeGame;
+        if (g) {
+            if (g.state === 'READY' || g.state === 'OVER') {
+                if (this.input.p1.action || this.input.p2.action) {
+                    this.input.p1.action = false;
+                    this.input.p2.action = false;
+                    this.restartRun();
+                }
+                if (g.drawAttract) g.drawAttract(ctx);
+            } else if (g.state === 'PLAYING' && !this.paused) {
+                this.survivalTime += dt;
+                g.update(dt);
+                // update() may have ended the run; only draw a live game.
+                if (this.activeGame === g) g.draw(ctx);
+            } else if (this.paused) {
+                g.draw(ctx);
+            }
+        }
+        requestAnimationFrame(this.loop);
+    }
+
+    /** Begin (or begin again) a run of the loaded game. */
+    restartRun() {
+        if (!this.activeGame) return;
+        this.level = 1;
+        this.maxLives = this.startLives;
+        this.lives = this.maxLives;
+        this.survivalTime = 0;
+        this.updateUI();
+        this.activeGame.start();
+        this.hideOverlay();
+    }
+}
+window.Engine = Engine;
+
+// ═══════════════════════════════════════════════════════════════
+// GAME — base class every game extends
+// ═══════════════════════════════════════════════════════════════
+class Game {
+    constructor(e) {
+        this.E = e;
+        this.name = 'GAME';
+        this.state = 'READY';
+        this.score = { p1: 0, p2: 0 };
+        this.is2P = e.is2P;
+        this.musicPattern = null;
+    }
+
+    // ── Difficulty helpers ──────────────────────────────────────
+    /** Multiplier: easy 0.8 · medium 1.0 · hard 1.2 */
+    get D() { return this.E.diffMul; }
+    /** Index: easy 0 · medium 1 · hard 2 */
+    get DI() { return this.E.diffIndex; }
+    /** Pick a per-difficulty value from a 3-element table. */
+    pick(table) { return table[this.DI]; }
+    /** Seconds survived this run — drives every difficulty ramp. */
+    get elapsed() { return this.E.survivalTime; }
+    /** Current level (1-based). */
+    get level() { return this.E.level; }
+    /**
+     * Ramp a value with playtime and difficulty:
+     *   base grows by `per` each second, capped at `cap`, scaled by difficulty.
+     */
+    ramp(base, per, cap) {
+        return Math.min(cap, base + this.elapsed * per) * this.D;
+    }
+
+    // ── Run lifecycle ───────────────────────────────────────────
+    start() {
+        this.score = { p1: 0, p2: 0 };
+        this.E.updateScore(0, 0);
+        this.reset();
+        this.state = 'PLAYING';
+        if (this.musicPattern) Sound.startMusic(this.musicPattern);
+    }
+
+    /**
+     * Spend a life. Returns true if the player is still alive (so the caller
+     * can respawn) and false once the run is over.
+     */
+    loseLife() {
+        if (this.state !== 'PLAYING') return false;
+        this.E.lives--;
+        this.E.updateUI();
+        UI.shake(6);
+        if (this.E.lives <= 0) {
+            this.gameOver();
+            return false;
+        }
+        Sound.hit();
+        if (typeof this.respawn === 'function') this.respawn();
+        return true;
+    }
+
+    gainLife() {
+        this.E.lives++;
+        this.E.updateUI();
+        Sound.extraLife();
+    }
+
+    /** Advance a stage/wave — bumps the shared level counter. */
+    nextLevel() {
+        this.E.level++;
+        this.E.updateUI();
+        Sound.levelUp();
+        UI.toast('LEVEL ' + this.E.level, 'success');
+    }
+
+    addScore(p, amt) {
+        if (p === 2) this.score.p2 += amt; else this.score.p1 += amt;
+        this.E.updateScore(this.score.p1, this.score.p2);
+    }
+
+    gameOver() {
+        if (this.state === 'OVER') return;
+        this.state = 'OVER';
+        Sound.stopMusic();
+        Sound.gameOver();
+
+        const best = Math.max(this.score.p1, this.score.p2);
+        const isNew = Storage.saveScore(this.E.activeId, Math.floor(best));
+        const hi = Storage.getScore(this.E.activeId);
+
+        // Convert the run into shop currency + XP so progression means something.
+        this.awardProgress(best);
+
+        this.E.showOverlay(isNew ? 'NEW HIGH SCORE!' : 'GAME OVER',
+            `SCORE ${String(Math.floor(best)).padStart(6, '0')}<br>` +
+            `HI-SCORE ${String(hi).padStart(6, '0')}<br>` +
+            `LEVEL ${this.E.level}<br><br>` +
+            `PRESS <span class="blink">SPACE</span> TO RETRY`);
+    }
+
+    /** Coins + XP from score & level reached. */
+    awardProgress(score) {
+        const coins = Math.max(1, Math.floor(score / 100) + this.E.level * 2);
+        if (window.ShopSystem && typeof window.ShopSystem.addCoins === 'function') {
+            window.ShopSystem.addCoins(coins);
+            if (typeof window.ShopSystem.addXP === 'function') {
+                window.ShopSystem.addXP(Math.max(10, Math.floor(score / 20)));
+            }
+        }
+        if (typeof updateShopHeader === 'function') updateShopHeader();
+        UI.toast(`+${coins} 🪙 EARNED`, 'success');
+    }
+
+    // ── Hooks ───────────────────────────────────────────────────
+    reset() { }
+    update(dt) { }
+    draw(ctx) { }
+    /** Optional: release timers/listeners when the game is torn down. */
+    dispose() { }
+}
+window.Game = Game;

@@ -2,8 +2,8 @@
   "name": "Retro Arcade Hub - Premium Gaming Platform",
   "short_name": "Retro Arcade",
   "description": "Professional retro arcade gaming platform with 10+ games, progression system, achievements, and multiplayer. Install now and play offline!",
-  "start_url": "/index.html",
-  "display": "fullscreen",
+  "start_url": "./index.html",
+  "display": "standalone",
   "orientation": "landscape-primary",
   "background_color": "#0a0a0a",
   "theme_color": "#00f0ff",
@@ -31,23 +31,23 @@
   ],
   "shortcuts": [
     {
-      "name": "Play Platformer",
+      "name": "Play Super Piper",
       "short_name": "Platformer",
       "description": "Jump into Mario-style platformer action",
-      "url": "/index.html?game=mario",
+      "url": "./index.html?game=mario",
       "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Play Shooter",
+      "name": "Play Contra Force",
       "short_name": "Shooter",
       "description": "Contra-style intense shooting action",
-      "url": "/index.html?game=contra",
+      "url": "./index.html?game=contra",
       "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
     }
   ],
   "related_applications": [],
   "prefer_related_applications": false,
-  "scope": "/",
+  "scope": "./",
   "lang": "en-US",
   "dir": "ltr"
 }

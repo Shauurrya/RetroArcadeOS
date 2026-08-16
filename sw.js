@@ -1,27 +1,23 @@
-// Service Worker for PWA - Offline Gaming Support
-const CACHE_NAME = 'retro-arcade-v3.0';
+// Service Worker for PWA — Offline Gaming Support
+const CACHE_NAME = 'retro-arcade-v5.1';
 const urlsToCache = [
     './',
     './index.html',
     './css/desktop.css',
-    './js/pixel-sprites.js',
-    './js/aaa-graphics.js',
-    './js/world-system.js',
-    './js/advanced-ai.js',
     './js/sound-system.js',
     './js/shop-system.js',
-    './js/sprite-engine.js',
-    './js/gameplay-systems.js',
-    './js/progression.js',
     './js/script.js',
-    './js/game-upgrade.js',
-    './js/game-polish.js',
+    './js/games.js',
     './js/desktop-os.js',
     './manifest.json',
-    'https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap'
+    './icon-192.png',
+    './icon-512.png',
+    './screenshot1.png'
 ];
 
-// Install event - cache all assets
+// Install — cache the app shell. Network requests for the Google Fonts
+// stylesheet aren't pre-cached (cross-origin opaque responses can fail
+// addAll outright); they're picked up opportunistically on first fetch.
 self.addEventListener('install', event => {
     event.waitUntil(
         caches.open(CACHE_NAME)
@@ -29,57 +25,46 @@ self.addEventListener('install', event => {
                 console.log('🎮 Caching game assets for offline play');
                 return cache.addAll(urlsToCache);
             })
+            .catch(err => console.warn('Cache pre-populate failed:', err))
     );
     self.skipWaiting();
 });
 
-// Activate event - clean old caches
+// Activate — drop any cache from a previous version.
 self.addEventListener('activate', event => {
     event.waitUntil(
-        caches.keys().then(cacheNames => {
-            return Promise.all(
-                cacheNames.map(cacheName => {
-                    if (cacheName !== CACHE_NAME) {
-                        console.log('🗑️ Removing old cache:', cacheName);
-                        return caches.delete(cacheName);
-                    }
-                })
-            );
-        })
+        caches.keys().then(cacheNames =>
+            Promise.all(cacheNames.map(name => {
+                if (name !== CACHE_NAME) {
+                    console.log('🗑️ Removing old cache:', name);
+                    return caches.delete(name);
+                }
+            }))
+        )
     );
     self.clients.claim();
 });
 
-// Fetch event - serve from cache, fallback to network
+// Fetch — cache-first for same-origin app files, network-first fallback
+// for everything else (so a stale cached font/CDN asset can't get stuck).
 self.addEventListener('fetch', event => {
+    if (event.request.method !== 'GET') return;
+
     event.respondWith(
-        caches.match(event.request)
-            .then(response => {
-                // Cache hit - return response
-                if (response) {
-                    return response;
+        caches.match(event.request).then(cached => {
+            if (cached) return cached;
+
+            return fetch(event.request.clone()).then(response => {
+                if (!response || response.status !== 200) return response;
+                // Only cache same-origin basic responses — opaque cross-origin
+                // responses can't be safely inspected or re-served.
+                if (response.type === 'basic') {
+                    const copy = response.clone();
+                    caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
                 }
-
-                // Clone request for network
-                const fetchRequest = event.request.clone();
-
-                return fetch(fetchRequest).then(response => {
-                    // Check if valid response
-                    if (!response || response.status !== 200 || response.type !== 'basic') {
-                        return response;
-                    }
-
-                    // Clone response for cache
-                    const responseToCache = response.clone();
-
-                    caches.open(CACHE_NAME)
-                        .then(cache => {
-                            cache.put(event.request, responseToCache);
-                        });
-
-                    return response;
-                });
-            })
+                return response;
+            }).catch(() => cached);
+        })
     );
 });
 

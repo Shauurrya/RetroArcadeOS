@@ -2,11 +2,13 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>RetroArcade OS</title>
     <meta name="description" content="A retro Windows 95-style desktop gaming hub with 10 classic arcade games.">
     <link rel="stylesheet" href="css/desktop.css">
     <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
     <meta name="theme-color" content="#000080">
 </head>
 <body>
@@ -14,10 +16,11 @@
 <!-- ==================== BOOT SCREEN ==================== -->
 <div id="boot-screen">
     <div class="boot-logo">
-        RETRO ARCADE<span>OS v2.0</span>
+        RETRO ARCADE<span>OS v3.0</span>
     </div>
     <div class="boot-progress"><div class="boot-progress-fill" id="boot-fill"></div></div>
     <div class="boot-text" id="boot-text">Initializing system...</div>
+    <div class="boot-hint">CLICK ANYWHERE TO ENABLE SOUND</div>
 </div>
 
 <!-- ==================== DESKTOP ==================== -->
@@ -27,30 +30,45 @@
     </div>
 </div>
 
-<!-- ==================== GAME WINDOW (template, cloned per game) ==================== -->
-<div class="win-window" id="game-window" style="width:700px;height:560px;top:40px;left:120px;">
+<!-- ==================== GAME WINDOW ==================== -->
+<div class="win-window" id="game-window" style="width:720px;height:600px;top:32px;left:110px;">
     <div class="win-titlebar" id="game-titlebar">
         <span class="win-title-icon">🎮</span>
         <span class="win-title-text" id="game-title-text">Game</span>
         <div class="win-title-buttons">
-            <button class="win-btn win-btn-min" onclick="minimizeWindow('game-window')"></button>
-            <button class="win-btn win-btn-max" onclick="maximizeWindow('game-window')"></button>
-            <button class="win-btn win-btn-close" onclick="closeWindow('game-window')"></button>
+            <button class="win-btn win-btn-min" title="Minimize" aria-label="Minimize" onclick="minimizeWindow('game-window')"></button>
+            <button class="win-btn win-btn-max" title="Maximize" aria-label="Maximize" onclick="maximizeWindow('game-window')"></button>
+            <button class="win-btn win-btn-close" title="Close" aria-label="Close" onclick="closeWindow('game-window')"></button>
         </div>
     </div>
     <div class="win-menubar">
-        <span class="win-menu-item" onclick="restartGame()">Game</span>
-        <span class="win-menu-item" onclick="togglePause()">Pause</span>
-        <span class="win-menu-item" onclick="setPlayerMode(1)">1 Player</span>
-        <span class="win-menu-item" onclick="setPlayerMode(2)">2 Players</span>
+        <button class="win-menu-item" onclick="restartGame()">Restart</button>
+        <button class="win-menu-item" onclick="togglePause()">Pause</button>
+        <button class="win-menu-item" id="menu-1p" onclick="setPlayerMode(1)">1 Player</button>
+        <button class="win-menu-item" id="menu-2p" onclick="setPlayerMode(2)">2 Players</button>
+        <button class="win-menu-item" onclick="toggleGameFullscreen()">⛶ Fullscreen</button>
+        <button class="win-menu-item" onclick="toggleTouchControls()">🕹 Pad</button>
     </div>
     <div class="win-content">
         <div class="game-canvas-wrapper">
-            <canvas id="gameCanvas" width="640" height="480"></canvas>
+            <canvas id="gameCanvas" width="640" height="480" tabindex="0" aria-label="Game screen"></canvas>
         </div>
         <div class="game-overlay" id="game-overlay">
             <h2 id="overlay-title">INSERT COIN</h2>
             <p id="overlay-message">PRESS <span class="blink">SPACE</span> TO START</p>
+        </div>
+        <!-- On-screen controls: shown on touch devices, toggleable everywhere -->
+        <div id="touch-controls">
+            <div class="dpad">
+                <button class="dpad-btn dpad-up"    data-action="up"    data-player="1" aria-label="Up">▲</button>
+                <button class="dpad-btn dpad-left"  data-action="left"  data-player="1" aria-label="Left">◀</button>
+                <button class="dpad-btn dpad-right" data-action="right" data-player="1" aria-label="Right">▶</button>
+                <button class="dpad-btn dpad-down"  data-action="down"  data-player="1" aria-label="Down">▼</button>
+            </div>
+            <div class="action-cluster">
+                <button class="action-btn btn-b" data-action="down"   data-player="1" aria-label="Duck">B</button>
+                <button class="action-btn btn-a" data-action="action" data-player="1" aria-label="Action">A</button>
+            </div>
         </div>
     </div>
     <div class="win-statusbar">
@@ -62,32 +80,37 @@
 </div>
 
 <!-- ==================== SETTINGS WINDOW ==================== -->
-<div class="win-window" id="settings-window" style="width:340px;height:360px;top:100px;left:300px;">
+<div class="win-window" id="settings-window" style="width:360px;height:470px;top:80px;left:300px;">
     <div class="win-titlebar" id="settings-titlebar">
         <span class="win-title-icon">⚙️</span>
         <span class="win-title-text">Settings</span>
         <div class="win-title-buttons">
-            <button class="win-btn win-btn-min" onclick="minimizeWindow('settings-window')"></button>
-            <button class="win-btn win-btn-close" onclick="closeWindow('settings-window')"></button>
+            <button class="win-btn win-btn-min" title="Minimize" aria-label="Minimize" onclick="minimizeWindow('settings-window')"></button>
+            <button class="win-btn win-btn-close" title="Close" aria-label="Close" onclick="closeWindow('settings-window')"></button>
         </div>
     </div>
-    <div class="win-content" style="background:var(--win-silver);">
+    <div class="win-content win-content-panel">
         <div class="settings-body">
             <div class="settings-group">
                 <div class="settings-group-title">Audio</div>
                 <div class="settings-row">
-                    <label>Sound Effects</label>
+                    <label for="chk-sound">Sound Effects</label>
                     <input type="checkbox" class="win-checkbox" id="chk-sound" checked>
                 </div>
                 <div class="settings-row">
-                    <label>Music</label>
+                    <label for="chk-music">Music</label>
                     <input type="checkbox" class="win-checkbox" id="chk-music" checked>
+                </div>
+                <div class="settings-row">
+                    <label for="rng-volume">Volume</label>
+                    <input type="range" class="win-range" id="rng-volume" min="0" max="100" value="60">
+                    <span class="settings-value" id="volume-value">60%</span>
                 </div>
             </div>
             <div class="settings-group">
                 <div class="settings-group-title">Display</div>
                 <div class="settings-row">
-                    <label>CRT Scanlines</label>
+                    <label for="chk-crt">CRT Scanlines</label>
                     <input type="checkbox" class="win-checkbox" id="chk-crt" checked>
                 </div>
             </div>
@@ -95,30 +118,49 @@
                 <div class="settings-group-title">Difficulty</div>
                 <div class="settings-row" style="gap:6px;">
                     <button class="win-button diff-btn" data-diff="easy">Easy</button>
-                    <button class="win-button diff-btn active" data-diff="medium" style="font-weight:bold;">Medium</button>
+                    <button class="win-button diff-btn active" data-diff="medium">Medium</button>
                     <button class="win-button diff-btn" data-diff="hard">Hard</button>
                 </div>
+                <div class="settings-hint" id="diff-hint">Normal — standard speed &amp; 3 lives.</div>
             </div>
-            <button class="win-button" onclick="resetAllScores()" style="align-self:flex-start;">Reset All Scores</button>
+            <button class="win-button" onclick="resetAllScores()">Reset All Scores</button>
+        </div>
+    </div>
+</div>
+
+<!-- ==================== HIGH SCORES WINDOW ==================== -->
+<div class="win-window" id="scores-window" style="width:400px;height:420px;top:70px;left:340px;">
+    <div class="win-titlebar" id="scores-titlebar">
+        <span class="win-title-icon">🏆</span>
+        <span class="win-title-text">High Scores</span>
+        <div class="win-title-buttons">
+            <button class="win-btn win-btn-min" title="Minimize" aria-label="Minimize" onclick="minimizeWindow('scores-window')"></button>
+            <button class="win-btn win-btn-close" title="Close" aria-label="Close" onclick="closeWindow('scores-window')"></button>
+        </div>
+    </div>
+    <div class="win-content win-content-panel">
+        <div class="scores-body">
+            <div class="scores-banner">★ HALL OF FAME ★</div>
+            <table class="scores-table" id="scores-table"></table>
         </div>
     </div>
 </div>
 
 <!-- ==================== SHOP WINDOW ==================== -->
-<div class="win-window" id="shop-window" style="width:500px;height:420px;top:60px;left:200px;">
+<div class="win-window" id="shop-window" style="width:520px;height:440px;top:60px;left:200px;">
     <div class="win-titlebar" id="shop-titlebar">
         <span class="win-title-icon">🛒</span>
         <span class="win-title-text">Arcade Shop</span>
         <div class="win-title-buttons">
-            <button class="win-btn win-btn-min" onclick="minimizeWindow('shop-window')"></button>
-            <button class="win-btn win-btn-close" onclick="closeWindow('shop-window')"></button>
+            <button class="win-btn win-btn-min" title="Minimize" aria-label="Minimize" onclick="minimizeWindow('shop-window')"></button>
+            <button class="win-btn win-btn-close" title="Close" aria-label="Close" onclick="closeWindow('shop-window')"></button>
         </div>
     </div>
-    <div class="win-content" style="background:var(--win-silver);">
+    <div class="win-content win-content-panel">
         <div class="shop-body">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span style="font-weight:bold;">🪙 Coins: <span id="shop-coins">0</span></span>
-                <span>Level: <span id="shop-level">1</span></span>
+            <div class="shop-header">
+                <span><strong>🪙 <span id="shop-coins">0</span></strong> coins</span>
+                <span>Level <strong id="shop-level">1</strong> · <span id="shop-rank">ROOKIE</span></span>
             </div>
             <div class="shop-tabs-bar">
                 <button class="shop-tab-btn active" data-tab="characters" onclick="loadShopTab('characters',this)">Characters</button>
@@ -138,13 +180,15 @@
     </button>
     <div class="taskbar-separator"></div>
     <div class="quick-launch">
-        <button class="ql-btn" title="Desktop" onclick="minimizeAll()">📺</button>
+        <button class="ql-btn" title="Show Desktop" onclick="minimizeAll()">📺</button>
         <button class="ql-btn" title="Shop" onclick="openWindow('shop-window')">🛒</button>
+        <button class="ql-btn" title="High Scores" onclick="openScores()">🏆</button>
     </div>
     <div class="taskbar-separator"></div>
     <div id="task-buttons"></div>
     <div id="system-tray">
-        <span class="tray-icon" title="Sound" id="tray-sound" onclick="toggleSound()">🔊</span>
+        <span class="tray-icon" id="tray-fullscreen" title="Fullscreen" role="button" tabindex="0" onclick="toggleFullscreen()">⛶</span>
+        <span class="tray-icon" id="tray-sound" title="Sound" role="button" tabindex="0" onclick="toggleSound()">🔊</span>
         <span id="tray-clock"></span>
     </div>
 </div>
@@ -154,37 +198,46 @@
     <div class="start-menu-body">
         <div class="start-menu-banner">RetroArcade OS</div>
         <div class="start-menu-items">
-            <div class="start-menu-item" onclick="openAllGamesView()">
+            <div class="start-menu-item" tabindex="0" onclick="minimizeAll()">
                 <span class="sm-icon">🎮</span> <span>Games</span>
             </div>
-            <div class="start-menu-item" onclick="openWindow('shop-window')">
+            <div class="start-menu-item" tabindex="0" onclick="openScores()">
+                <span class="sm-icon">🏆</span> <span>High Scores</span>
+            </div>
+            <div class="start-menu-item" tabindex="0" onclick="openWindow('shop-window')">
                 <span class="sm-icon">🛒</span> <span>Shop</span>
             </div>
-            <div class="start-menu-item" onclick="openWindow('settings-window')">
+            <div class="start-menu-item" tabindex="0" onclick="openWindow('settings-window')">
                 <span class="sm-icon">⚙️</span> <span>Settings</span>
             </div>
             <div class="start-menu-divider"></div>
-            <div class="start-menu-item" onclick="openAbout()">
+            <div class="start-menu-item" tabindex="0" onclick="openAbout()">
                 <span class="sm-icon">ℹ️</span> <span>About</span>
             </div>
         </div>
     </div>
 </div>
 
+<!-- CRT overlay — scanlines + vignette, toggled from Settings -->
+<div id="crt-overlay" aria-hidden="true"></div>
+
 <!-- ==================== SCRIPTS ==================== -->
-<script src="js/pixel-sprites.js"></script>
-<script src="js/aaa-graphics.js"></script>
-<script src="js/world-system.js"></script>
-<script src="js/advanced-ai.js"></script>
-<script src="js/sound-system.js"></script>
-<script src="js/shop-system.js"></script>
-<script src="js/sprite-engine.js"></script>
-<script src="js/gameplay-systems.js"></script>
-<script src="js/progression.js"></script>
-<script src="js/script.js"></script>
-<script src="js/game-upgrade.js"></script>
-<script src="js/game-polish.js"></script>
-<script src="js/desktop-os.js"></script>
+<script src="js/sound-system.js" charset="utf-8"></script>
+<script src="js/shop-system.js" charset="utf-8"></script>
+<script src="js/script.js" charset="utf-8"></script>
+<script src="js/games.js" charset="utf-8"></script>
+<script src="js/desktop-os.js" charset="utf-8"></script>
+
+<!-- Service worker: enables offline play -->
+<script>
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js')
+            .then(reg => console.log('✅ Service worker registered:', reg.scope))
+            .catch(err => console.warn('Service worker registration failed:', err));
+    });
+}
+</script>
 
 </body>
 </html>
